@@ -1,4 +1,3 @@
-import type { TravelMode } from '@/api/client'
 import { isNativePlatform } from '@/native/platform'
 import { haversineMeters } from '@/tracking/geo'
 import { IndexedDbQueueBackend } from '@/tracking/queue/indexeddb-backend'
@@ -178,22 +177,6 @@ export async function markSessionEndAcked(
 export async function deletePendingSession(sessionId: string): Promise<void> {
   const store = await getBackend()
   await store.deletePendingSession(sessionId)
-}
-
-// U2: changes the travel mode for samples enqueued *from now on* — never
-// rewrites samples already in the queue. putPendingSession is an upsert of
-// the whole row, so this reads the current row and writes it back with only
-// that field changed, rather than needing a dedicated column update.
-export async function setSessionTravelMode(
-  sessionId: string,
-  travelMode: TravelMode,
-): Promise<void> {
-  const store = await getBackend()
-  const session = await store.getPendingSession(sessionId)
-  if (!session) {
-    return
-  }
-  await store.putPendingSession({ ...session, currentTravelMode: travelMode })
 }
 
 // Pins the device→server clock offset on the session's row so it survives a

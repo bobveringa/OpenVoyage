@@ -176,16 +176,6 @@ public final class TrackingIpcProvider extends ContentProvider {
                         TrackingSync.syncNow(c, s);
                     break;
                 }
-            case "travelMode":
-                {
-                    org.json.JSONObject s = store.session(id);
-                    if (s != null && s.optString("userId").equals(store.meta("identity", ""))) {
-                        TrackingStore.put(
-                                s, "travelMode", input.optString("travelMode", "UNKNOWN"));
-                        store.save(s);
-                    }
-                    break;
-                }
             case "provisionFailure":
                 {
                     org.json.JSONObject s = store.session(id);

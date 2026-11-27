@@ -20,7 +20,7 @@ it('updates recording timestamps and accessible range labels with the clock pref
   const other = { id: 'other', started_at: end.toISOString() } as TrackingSession
   const initial = [start, end].map((date, index) => ({
     id: `point-${index}`, recorded_at: date.toISOString(),
-    latitude: 52, longitude: 5, travel_mode: 'WALK',
+    latitude: 52, longitude: 5, travel_mode: 'WALK', travel_mode_source: 'AUTO',
   })) as TrackSample[]
   const render = async (preference: ClockFormatPreference) => {
     await act(async () => root.render(createElement(ClockFormatContext.Provider, {
@@ -51,9 +51,9 @@ it('updates recording timestamps and accessible range labels with the clock pref
         expect(document.querySelectorAll('details li button')[index]?.textContent)
           .toContain(formatted(date, hour12))
       }
-      const transport = [...document.querySelectorAll('section')].find(section =>
-        section.querySelector('h3')?.textContent === 'Transport type')
-      expect(transport?.textContent).toContain(formatted(start, hour12))
+      const selectedPoint = [...document.querySelectorAll('section')].find(section =>
+        section.querySelector('h3')?.textContent === 'Selected point')
+      expect(selectedPoint?.textContent).toContain(formatted(start, hour12))
     }
   } finally {
     await act(async () => root.unmount())

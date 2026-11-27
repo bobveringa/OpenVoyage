@@ -122,18 +122,9 @@ for (const width of [360, 1280]) {
     await expect(
       page.getByText('Waiting to reconnect.', { exact: false }),
     ).toBeVisible()
+    // Modes are detected afterwards or set in the editor, not while recording.
     await expect(
       page.getByRole('button', { name: 'Travel mode', exact: true }),
-    ).toHaveCount(1)
-    await page.getByRole('button', { name: 'Travel mode', exact: true }).click()
-    await page.getByRole('option', { name: 'Bike', exact: true }).click()
-    await expect(
-      page.getByRole('button', { name: 'Travel mode', exact: true }),
-    ).toHaveText('Bike')
-    await page.getByRole('button', { name: 'Travel mode', exact: true }).click()
-    await page.getByRole('option', { name: 'Ferry', exact: true }).click()
-    await expect(
-      page.getByRole('group', { name: 'Quick travel modes' }),
     ).toHaveCount(0)
     await expect(
       page.getByRole('link', { name: 'GPS settings', exact: true }),
@@ -151,9 +142,6 @@ for (const width of [360, 1280]) {
     await expect(
       page.getByText('RECORDING LIVE', { exact: true }),
     ).toBeVisible()
-    await expect(
-      page.getByRole('button', { name: 'Travel mode', exact: true }),
-    ).toHaveText('Ferry')
     await page.screenshot({
       path: test.info().outputPath('recording.png'),
       fullPage: true,
@@ -164,9 +152,6 @@ for (const width of [360, 1280]) {
     ).toBeVisible()
     await expect(
       page.getByRole('button', { name: 'Stop tracking' }),
-    ).toHaveCount(0)
-    await expect(
-      page.getByRole('group', { name: 'Quick travel modes' }),
     ).toHaveCount(0)
     await expect(
       page.getByText('Your recording has ended.', { exact: false }),

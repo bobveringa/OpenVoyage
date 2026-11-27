@@ -9,9 +9,7 @@ import {
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
-import type { TravelMode } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { Select } from '@/components/ui/select'
 import { formatDateTime } from '@/lib/date-time'
 import {
   isActivityRecognitionAvailable,
@@ -19,38 +17,8 @@ import {
 } from '@/native/tracking-onboarding'
 import { readTrackingSettings, writeTrackingSettings } from '@/tracking/tracking-settings'
 import { cn } from '@/lib/utils'
-import { TRAVEL_MODE_OPTIONS } from '@/tracking/travel-mode-options'
 import { describeUploaderStatus } from '@/tracking/uploader-status'
 import { useTracking } from '@/tracking/use-tracking'
-
-export function TrackingTravelMode() {
-  const tracking = useTracking()
-  const [changing, setChanging] = useState(false)
-  async function changeMode(mode: TravelMode) {
-    setChanging(true)
-    try {
-      await tracking.setTravelMode(mode)
-    } finally {
-      setChanging(false)
-    }
-  }
-  const disabled = changing || tracking.status !== 'recording'
-  return (
-    <section className="space-y-2" aria-label="Travel mode">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold">Travel mode</h3>
-        <span className="text-xs text-muted-foreground">For new points</span>
-      </div>
-      <Select
-        ariaLabel="Travel mode"
-        disabled={disabled}
-        value={tracking.currentTravelMode}
-        options={TRAVEL_MODE_OPTIONS}
-        onValueChange={(value) => void changeMode(value)}
-      />
-    </section>
-  )
-}
 
 export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
   const tracking = useTracking()
@@ -230,7 +198,6 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
             )}
           </div>
         </div>
-        {!isSyncing && <TrackingTravelMode />}
         {!isSyncing && (
           <Button
             className="h-12 w-full text-destructive"

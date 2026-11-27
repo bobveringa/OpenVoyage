@@ -324,6 +324,7 @@ export function TrackingManagementPanel({
           await loadOverview()
           onTrackingChanged()
         }}
+        onModesChanged={onTrackingChanged}
       />
     )
   }

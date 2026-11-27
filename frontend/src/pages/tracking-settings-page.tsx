@@ -424,6 +424,11 @@ function PrecisionSlider({
       <p className="text-xs leading-5 text-muted-foreground">
         {describePrecision(level)}
       </p>
+      {level <= 2 ? (
+        <p className="text-xs leading-5 text-muted-foreground">
+          Too few fixes for transport icons
+        </p>
+      ) : null}
     </div>
   )
 }

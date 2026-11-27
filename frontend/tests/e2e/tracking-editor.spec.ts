@@ -6,7 +6,9 @@ const points = Array.from({ length: 5 }, (_, i) => ({
   recorded_at: new Date(start + i * 60_000).toISOString(),
   latitude: 52.1 + i * 0.001,
   longitude: 5.1 + i * 0.001,
-  travel_mode: 'UNKNOWN',
+  // A walk, then a drive: two stretches in the Transport tool.
+  travel_mode: i < 3 ? 'WALK' : 'CAR',
+  travel_mode_source: 'AUTO',
   accuracy_meters: 5,
   altitude_meters: null,
   speed_mps: null,
@@ -115,7 +117,7 @@ for (const { mobile, insecure } of [
       expect(panel!.width).toBeLessThan(1280)
       expect(panel!.height).toBeLessThan(900)
     }
-    await expect(page.getByRole('button', { name: 'Bulk transport', exact: true })).toBeInViewport()
+    await expect(page.getByRole('button', { name: 'Transport', exact: true })).toBeInViewport()
     await expect(page.getByRole('slider', { name: 'Editing range start' })).toBeInViewport()
     await page.screenshot({ path: test.info().outputPath('editor-default.png') })
     if (mobile) {
@@ -227,10 +229,11 @@ for (const { mobile, insecure } of [
       await page.getByRole('button', { name: 'Save changes' }).click()
       await expect(editor).toHaveCount(0)
       expect(saves).toHaveLength(1)
-      const savedPoints = points.map(({ id, latitude, longitude, travel_mode }) => ({ id, latitude, longitude, travel_mode }))
+      // Points carry no mode: modes are changed in the Transport tool.
+      const savedPoints = points.map(({ id, latitude, longitude }) => ({ id, latitude, longitude }))
       expect(saves.pop()).toEqual({ points: [
         savedPoints[0],
-        { latitude: expect.any(Number), longitude: expect.any(Number), travel_mode: 'UNKNOWN' },
+        { latitude: expect.any(Number), longitude: expect.any(Number) },
         ...savedPoints.slice(1),
       ] })
       await page.getByRole('button').filter({ hasText: '5 points' }).click()
@@ -257,50 +260,10 @@ for (const { mobile, insecure } of [
         () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
       ),
     ).toBe(true)
-    await page.getByRole('button', { name: 'Bulk transport', exact: true }).click()
-    await page.getByRole('button', { name: 'Apply to 3 points' }).click()
-    await expect(page.getByRole('button', { name: 'Apply to 3 points' })).toBeDisabled()
-    expect(saves).toHaveLength(0)
-    await page.getByRole('button', { name: 'Undo', exact: true }).click()
-    await expect(page.getByRole('button', { name: 'Save changes' })).toBeDisabled()
-    await page.getByRole('button', { name: 'Apply to 3 points' }).click()
+    await page.getByRole('button', { name: 'Delete point', exact: true }).click()
     await page.getByRole('button', { name: 'Save changes' }).click()
     expect(saves).toHaveLength(1)
-    expect(saves.pop()).toMatchObject({ points: [
-      { id: 'point-0', travel_mode: 'UNKNOWN' },
-      { id: 'point-1', travel_mode: 'WALK' },
-      { id: 'point-2', travel_mode: 'WALK' },
-      { id: 'point-3', travel_mode: 'WALK' },
-      { id: 'point-4', travel_mode: 'UNKNOWN' },
-    ] })
-    await page.getByRole('button').filter({ hasText: '5 points' }).click()
-    await lower.fill(String(start + 60_000))
-    await upper.fill(String(start + 180_000))
-    const pointMode = page.getByRole('button', { name: 'Point travel mode' })
-    await pointMode.click()
-    await page.getByRole('option', { name: 'Walk' }).click()
-    await expect(pointMode).toHaveText('Walk')
-    expect(saves).toHaveLength(0)
-    await page.getByRole('button', { name: 'Undo', exact: true }).click()
-    await expect(
-      page.getByRole('button', { name: 'Save changes' }),
-    ).toBeDisabled()
-    await pointMode.click()
-    await page.getByRole('option', { name: 'Walk' }).click()
-    await page.getByRole('button', { name: 'Save changes' }).click()
-    await expect(
-      page.getByRole('dialog', { name: 'Recording details' }),
-    ).toHaveCount(0)
-    expect(saves).toHaveLength(1)
-    expect(saves[0]).toMatchObject({
-      points: [
-        { id: 'point-0', travel_mode: 'UNKNOWN' },
-        { id: 'point-1', travel_mode: 'WALK' },
-        { id: 'point-2', travel_mode: 'UNKNOWN' },
-        { id: 'point-3', travel_mode: 'UNKNOWN' },
-        { id: 'point-4', travel_mode: 'UNKNOWN' },
-      ],
-    })
+    expect(JSON.stringify(saves.pop())).not.toContain('travel_mode')
     await page.getByRole('button').filter({ hasText: '5 points' }).click()
     await page
       .getByRole('button', { name: 'Delete point', exact: true })
@@ -312,7 +275,7 @@ for (const { mobile, insecure } of [
     await page
       .getByRole('button', { name: 'Discard changes', exact: true })
       .click()
-    expect(saves).toHaveLength(1)
+    expect(saves).toHaveLength(0)
     await page.getByRole('button', { name: 'Stop', exact: true }).click()
     await page
       .getByRole('button', { name: 'Stop recording', exact: true })
@@ -333,3 +296,120 @@ for (const { mobile, insecure } of [
   })
   })
 }
+
+
+type ModeRequest = { from_sample_id?: string; after_sample_id?: string; to_sample_id: string; travel_mode: string | null }
+
+async function openEditor(page: import('@playwright/test').Page, options: { source?: string } = {}) {
+  const requests: ModeRequest[] = []
+  const state = points.map((point) => ({ ...point }))
+  await page.route('**/api/v1/**', async (route) => {
+    const url = route.request().url()
+    if (url.endsWith('/travel-mode')) {
+      const body = route.request().postDataJSON() as ModeRequest
+      requests.push(body)
+      const from = state.findIndex((point) => point.id === (body.from_sample_id ?? body.after_sample_id)) + (body.from_sample_id ? 0 : 1)
+      const to = state.findIndex((point) => point.id === body.to_sample_id)
+      const changed = state.slice(from, to + 1).map((point) => {
+        point.travel_mode = body.travel_mode ?? (Number(point.id.slice(-1)) < 3 ? 'WALK' : 'CAR')
+        point.travel_mode_source = body.travel_mode === null ? 'AUTO' : 'USER'
+        return { id: point.id, travel_mode: point.travel_mode, travel_mode_source: point.travel_mode_source }
+      })
+      await route.fulfill({ json: { changed } })
+      return
+    }
+    if (url.includes('/samples')) {
+      await route.fulfill({ json: { items: state, next_cursor: null } })
+      return
+    }
+    if (url.endsWith('/sessions')) {
+      await route.fulfill({ json: { sessions: [{
+        id: 'session', started_at: new Date(start).toISOString(), ended_at: new Date(start + 600_000).toISOString(),
+        recorded_by_user_id: 'owner', sample_count: 5, source: options.source ?? 'MOBILE_GPS',
+      }] } })
+      return
+    }
+    if (url.endsWith('/live-location-settings')) {
+      await route.fulfill({ json: { share_live_location: false } })
+      return
+    }
+    await route.fulfill({ json: {} })
+  })
+  await page.route('**/tile.openstreetmap.org/**', (route) => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#d5e5cf"/></svg>',
+  }))
+  await page.goto('/tests/e2e/fixtures/tracking-editor.html')
+  await page.getByRole('button').filter({ hasText: '5 points' }).click()
+  await expect(page.getByRole('dialog', { name: 'Recording details' })).toBeVisible()
+  return requests
+}
+
+test('Transport tool changes stretches, splits from a point and resets to automatic', async ({ page }) => {
+  const requests = await openEditor(page)
+  await page.getByRole('button', { name: 'Transport', exact: true }).click()
+  const stretches = page.getByRole('list', { name: 'Transport stretches' }).getByRole('button')
+  await expect(stretches).toHaveCount(2)
+  await expect(stretches.nth(0)).toContainText('Walk')
+  await expect(stretches.nth(1)).toContainText('Car')
+
+  // Change one stretch.
+  await stretches.nth(1).click()
+  await page.getByRole('group', { name: 'Transport mode' }).getByRole('button', { name: 'Train', exact: true }).click()
+  await expect.poll(() => requests.length).toBe(1)
+  expect(requests[0]).toEqual({ from_sample_id: 'point-3', to_sample_id: 'point-4', travel_mode: 'TRAIN' })
+  await expect(stretches.nth(1)).toContainText('Train')
+  await expect(stretches.nth(1)).toContainText('set by you')
+  // Mode edits are saved straight away, outside the point draft.
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled()
+  await page.screenshot({ path: test.info().outputPath('transport-tool.png') })
+
+  // Split from a point: the request starts at the sample after the selected one.
+  await page.getByRole('button', { name: 'Edit point', exact: true }).click()
+  await page.getByLabel('Point number').fill('2')
+  await page.getByRole('button', { name: 'Transport', exact: true }).click()
+  await page.getByRole('button', { name: 'Change mode from here' }).click()
+  await page.getByRole('group', { name: 'Transport mode' }).getByRole('button', { name: 'Bike', exact: true }).click()
+  await expect.poll(() => requests.length).toBe(2)
+  expect(requests[1]).toEqual({ from_sample_id: 'point-2', to_sample_id: 'point-2', travel_mode: 'BIKE' })
+  await expect(stretches).toHaveCount(3)
+
+  // The last sample of a stretch has nothing after it in that stretch.
+  await page.getByRole('button', { name: 'Edit point', exact: true }).click()
+  await page.getByLabel('Point number').fill('5')
+  await page.getByRole('button', { name: 'Transport', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Change mode from here' })).toBeDisabled()
+
+  // Several stretches at once: shift-click, or extend to the next one.
+  await stretches.nth(0).click()
+  await stretches.nth(1).click({ modifiers: ['Shift'] })
+  await page.getByRole('button', { name: 'Extend to next stretch' }).click()
+  await expect(page.getByText('Mode for 3 stretches')).toBeVisible()
+  await page.getByRole('group', { name: 'Transport mode' }).getByRole('button', { name: 'Ferry', exact: true }).click()
+  await expect.poll(() => requests.length).toBe(3)
+  expect(requests[2]).toEqual({ from_sample_id: 'point-0', to_sample_id: 'point-4', travel_mode: 'FERRY' })
+  await expect(stretches).toHaveCount(1)
+
+  // Back to automatic.
+  await stretches.nth(0).click()
+  await page.getByRole('group', { name: 'Transport mode' }).getByRole('button', { name: 'Automatic', exact: true }).click()
+  await expect.poll(() => requests.length).toBe(4)
+  expect(requests[3]).toEqual({ from_sample_id: 'point-0', to_sample_id: 'point-4', travel_mode: null })
+  await expect(stretches.nth(0)).toContainText('Walk')
+  await expect(stretches.nth(0)).not.toContainText('set by you')
+})
+
+test('Transport tool waits for unsaved point changes', async ({ page }) => {
+  const requests = await openEditor(page)
+  await page.getByRole('button', { name: 'Delete point', exact: true }).click()
+  await page.getByRole('button', { name: 'Transport', exact: true }).click()
+  await expect(page.getByText('Save or undo point changes first.')).toBeVisible()
+  await page.getByRole('list', { name: 'Transport stretches' }).getByRole('button').first().click()
+  await expect(page.getByRole('group', { name: 'Transport mode' }).getByRole('button', { name: 'Train', exact: true })).toBeDisabled()
+  expect(requests).toHaveLength(0)
+})
+
+test('a finished flight recording has no Transport tool', async ({ page }) => {
+  await openEditor(page, { source: 'FLIGHT_TRACK' })
+  await expect(page.getByRole('button', { name: 'Edit point', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Transport', exact: true })).toHaveCount(0)
+})

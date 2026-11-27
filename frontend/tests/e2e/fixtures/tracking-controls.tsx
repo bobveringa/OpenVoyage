@@ -12,7 +12,6 @@ import {
   type ActiveTrackingSession,
   type TrackingContextValue,
 } from '../../../src/tracking/tracking-context'
-import type { TravelMode } from '../../../src/api/client'
 import { PublicSettingsContext } from '../../../src/settings/public-settings-context'
 import '../../../src/index.css'
 
@@ -36,7 +35,6 @@ export function Preview() {
   const [session, setSession] = useState<ActiveTrackingSession | null>(
     params.has('active') ? initialSession : null,
   )
-  const [mode, setMode] = useState<TravelMode>('UNKNOWN')
   const [pending, setPending] = useState(12)
   const [uploading, setUploading] = useState(false)
   const [startupFeedback, setStartupFeedback] = useState<TrackingContextValue['startupFeedback']>(null)
@@ -82,7 +80,6 @@ export function Preview() {
       : null,
     clockSkewWarningSeconds: null,
     clockSkewNoticeSeconds: null,
-    currentTravelMode: mode,
     queueStats: {
       sampleCount: pending,
       oldestSampleAt: null,
@@ -111,7 +108,6 @@ export function Preview() {
       setSession((current) =>
         current ? { ...current, endedAt: new Date().toISOString() } : null,
       ),
-    setTravelMode: async (value) => setMode(value),
     notifySettingsChanged: () => {},
   }
   return (

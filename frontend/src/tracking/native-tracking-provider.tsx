@@ -6,7 +6,6 @@ import {
   getApiBaseUrl,
   getErrorMessage,
   provisionTrackingUploadToken,
-  type TravelMode,
 } from '@/api/client'
 import { useAuth } from '@/auth/use-auth'
 import {
@@ -295,18 +294,6 @@ export function NativeTrackingProvider({ children }: { children: ReactNode }) {
       setError(getErrorMessage(e))
     }
   }, [selected, reconcile])
-  const setTravelMode = useCallback(
-    async (mode: TravelMode) => {
-      if (selected)
-        setSessions(
-          await nativeRecording('travelMode', {
-            sessionId: selected.sessionId,
-            travelMode: mode,
-          }),
-        )
-    },
-    [selected],
-  )
   const notifySettingsChanged = useCallback((settings: TrackingSettings) => {
     void nativeRecording('settings', {
       wifiOnlyUpload: settings.wifiOnlyUpload,
@@ -361,7 +348,6 @@ export function NativeTrackingProvider({ children }: { children: ReactNode }) {
         : null,
     clockSkewNoticeSeconds: null,
     clockSkewWarningSeconds: null,
-    currentTravelMode: selected?.travelMode ?? 'UNKNOWN',
     locationWarning: capturing ? (engine?.warning ?? null) : null,
     queueStats: selected
       ? {
@@ -397,7 +383,6 @@ export function NativeTrackingProvider({ children }: { children: ReactNode }) {
       : null,
     startTracking,
     stopTracking,
-    setTravelMode,
     notifySettingsChanged,
   }
   return (
