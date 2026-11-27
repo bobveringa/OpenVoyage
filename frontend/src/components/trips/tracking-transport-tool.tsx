@@ -53,6 +53,10 @@ export function TrackingTransportTool({
   const { preference } = useClockFormat()
   const runs = useMemo(() => groupModeRuns(samples), [samples])
   const listed = useMemo(() => listedModeRuns(runs), [runs])
+  // A recording over several days needs the date on each row, not just times.
+  const multiDay = samples.length > 1
+    && new Date(samples[0]!.recorded_at).toDateString() !== new Date(samples[samples.length - 1]!.recorded_at).toDateString()
+  const timeFormat = multiDay ? { dateStyle: 'short', timeStyle: 'short' } as const : { timeStyle: 'short' } as const
   const [selection, setSelection] = useState<{ anchor: string; first: string; last: string } | null>(null)
   const [splitting, setSplitting] = useState(false)
 
@@ -133,7 +137,7 @@ export function TrackingTransportTool({
                     ) : null}
                   </span>
                   <span className="block text-xs text-muted-foreground tabular-nums">
-                    {formatDateTime(new Date(run.startedAt), { timeStyle: 'short' }, preference)}–{formatDateTime(new Date(run.endedAt), { timeStyle: 'short' }, preference)}
+                    {formatDateTime(new Date(run.startedAt), timeFormat, preference)}–{formatDateTime(new Date(run.endedAt), new Date(run.endedAt).toDateString() === new Date(run.startedAt).toDateString() ? { timeStyle: 'short' } : timeFormat, preference)}
                     {' · '}{formatDistance(run.distanceMeters)}
                     {run.medianSpeedMps !== null ? ` · ${Math.round(run.medianSpeedMps * 3.6)} km/h` : ''}
                   </span>
