@@ -5808,40 +5808,31 @@
         "title": "TrackSampleDeleteResponse",
         "type": "object"
       },
-      "TrackSampleModeUpdateRequest": {
+      "TrackSampleModeChange": {
         "properties": {
-          "sample_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "maxItems": 5000,
-            "minItems": 1,
-            "title": "Sample Ids",
-            "type": "array"
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
           },
           "travel_mode": {
             "$ref": "#/components/schemas/TravelMode"
+          },
+          "travel_mode_source": {
+            "enum": [
+              "AUTO",
+              "USER"
+            ],
+            "title": "Travel Mode Source",
+            "type": "string"
           }
         },
         "required": [
-          "sample_ids",
-          "travel_mode"
+          "id",
+          "travel_mode",
+          "travel_mode_source"
         ],
-        "title": "TrackSampleModeUpdateRequest",
-        "type": "object"
-      },
-      "TrackSampleModeUpdateResponse": {
-        "properties": {
-          "updated_count": {
-            "title": "Updated Count",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "updated_count"
-        ],
-        "title": "TrackSampleModeUpdateResponse",
+        "title": "TrackSampleModeChange",
         "type": "object"
       },
       "TrackSampleRequest": {
@@ -6038,6 +6029,72 @@
         "title": "TrackSampleResponse",
         "type": "object"
       },
+      "TrackSessionModeRequest": {
+        "description": "A mode for one session's samples, from a start sample to ``to_sample_id``.\n\nThe range starts at ``from_sample_id`` or right after ``after_sample_id``;\nexactly one is required. ``travel_mode`` null hands the range back to\nautomatic detection.",
+        "properties": {
+          "after_sample_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Sample Id"
+          },
+          "from_sample_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Sample Id"
+          },
+          "to_sample_id": {
+            "format": "uuid",
+            "title": "To Sample Id",
+            "type": "string"
+          },
+          "travel_mode": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TravelMode"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "to_sample_id",
+          "travel_mode"
+        ],
+        "title": "TrackSessionModeRequest",
+        "type": "object"
+      },
+      "TrackSessionModeResponse": {
+        "properties": {
+          "changed": {
+            "items": {
+              "$ref": "#/components/schemas/TrackSampleModeChange"
+            },
+            "title": "Changed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "changed"
+        ],
+        "title": "TrackSessionModeResponse",
+        "type": "object"
+      },
       "TrackSessionPointReplacement": {
         "properties": {
           "id": {
@@ -6063,15 +6120,11 @@
             "minimum": -180.0,
             "title": "Longitude",
             "type": "number"
-          },
-          "travel_mode": {
-            "$ref": "#/components/schemas/TravelMode"
           }
         },
         "required": [
           "latitude",
-          "longitude",
-          "travel_mode"
+          "longitude"
         ],
         "title": "TrackSessionPointReplacement",
         "type": "object"
@@ -15699,64 +15752,6 @@
         ]
       }
     },
-    "/api/v1/trips/{trip_id}/tracking/samples/travel-mode": {
-      "patch": {
-        "operationId": "update_track_sample_modes_api_v1_trips__trip_id__tracking_samples_travel_mode_patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "trip_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Trip Id",
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TrackSampleModeUpdateRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TrackSampleModeUpdateResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "Update Track Sample Modes",
-        "tags": [
-          "tracking"
-        ]
-      }
-    },
     "/api/v1/trips/{trip_id}/tracking/sessions": {
       "get": {
         "operationId": "list_tracking_sessions_api_v1_trips__trip_id__tracking_sessions_get",
@@ -16296,6 +16291,84 @@
           }
         ],
         "summary": "Stop Tracking Session",
+        "tags": [
+          "tracking"
+        ]
+      }
+    },
+    "/api/v1/trips/{trip_id}/tracking/sessions/{session_id}/travel-mode": {
+      "patch": {
+        "operationId": "set_session_travel_mode_api_v1_trips__trip_id__tracking_sessions__session_id__travel_mode_patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trip_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Trip Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackSessionModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackSessionModeResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackingConflictResponse"
+                }
+              }
+            },
+            "description": "Deleted session or flight recording"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "Set Session Travel Mode",
         "tags": [
           "tracking"
         ]

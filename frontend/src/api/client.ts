@@ -1989,24 +1989,35 @@ export async function listTrackSamples(options: {
   )
 }
 
-export async function updateTrackSampleModes(options: {
+export type TrackSampleModeChange = components['schemas']['TrackSampleModeChange']
+
+/**
+ * Sets the mode of one recording's samples from a start sample to
+ * `toSampleId`, or hands them back to detection with `travelMode: null`. The
+ * range starts at `fromSampleId`, or right after `afterSampleId`.
+ */
+export async function updateSessionTravelModes(options: {
   tripId: string
-  sampleIds: string[]
-  travelMode: TravelMode
+  sessionId: string
+  toSampleId: string
+  travelMode: TravelMode | null
   accessToken: string
-}): Promise<number> {
-  const result = await requestJson<{ updated_count: number }>(
-    `${API_V1_PREFIX}/trips/${encodeURIComponent(options.tripId)}/tracking/samples/travel-mode`,
+} & ({ fromSampleId: string; afterSampleId?: never } | { afterSampleId: string; fromSampleId?: never })): Promise<TrackSampleModeChange[]> {
+  const result = await requestJson<{ changed: TrackSampleModeChange[] }>(
+    `${API_V1_PREFIX}/trips/${encodeURIComponent(options.tripId)}/tracking/sessions/${encodeURIComponent(options.sessionId)}/travel-mode`,
     {
       method: 'PATCH',
       accessToken: options.accessToken,
       json: {
-        sample_ids: options.sampleIds,
+        ...(options.fromSampleId !== undefined
+          ? { from_sample_id: options.fromSampleId }
+          : { after_sample_id: options.afterSampleId }),
+        to_sample_id: options.toSampleId,
         travel_mode: options.travelMode,
       },
     },
   )
-  return result.updated_count
+  return result.changed
 }
 
 export async function deleteTrackSamples(options: {

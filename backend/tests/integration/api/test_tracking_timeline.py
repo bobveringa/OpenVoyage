@@ -1389,14 +1389,19 @@ def test_members_can_edit_modes_and_the_timeline_follows(
 
     # A member edits a point the owner recorded.
     updated = client.patch(
-        f'{api_prefix}/trips/{trip.id}/tracking/samples/travel-mode',
+        f'{api_prefix}/trips/{trip.id}/tracking/sessions/{session_id}/travel-mode',
         headers=_auth_headers(member),
         json={
-            'sample_ids': [stored[0]['id']],
+            'from_sample_id': stored[0]['id'],
+            'to_sample_id': stored[0]['id'],
             'travel_mode': 'MOTORCYCLE',
         },
     )
-    assert updated.json() == {'updated_count': 1}
+    assert updated.json() == {
+        'changed': [
+            {'id': stored[0]['id'], 'travel_mode': 'MOTORCYCLE', 'travel_mode_source': 'USER'}
+        ]
+    }
 
     body = _timeline(client, api_prefix, trip.id).json()
     assert _modes(body['entries'][0]['route_after']['segments']) == ['MOTORCYCLE']

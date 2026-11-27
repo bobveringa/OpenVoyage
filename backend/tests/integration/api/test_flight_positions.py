@@ -220,7 +220,7 @@ def test_final_failure_keeps_observed_points_and_configuration_error_settles(
 
 
 @pytest.mark.parametrize(
-    'action', ['edit', 'delete', 'mode', 'points', 'stop', 'complete']
+    'action', ['edit', 'delete', 'points', 'stop', 'complete']
 )
 def test_owner_change_cancels_result_already_in_progress(
     setup, client, api_prefix, action
@@ -241,7 +241,6 @@ def test_owner_change_cancels_result_already_in_progress(
                     id=str(p.id),
                     latitude=p.latitude + 0.001,
                     longitude=p.longitude,
-                    travel_mode='FLIGHT',
                 )
                 for p in initial
             ]
@@ -250,12 +249,6 @@ def test_owner_change_cancels_result_already_in_progress(
             )
         elif action == 'delete':
             response = client.delete(session_url, headers=headers)
-        elif action == 'mode':
-            response = client.patch(
-                base + '/samples/travel-mode',
-                headers=headers,
-                json={'sample_ids': [str(initial[0].id)], 'travel_mode': 'WALK'},
-            )
         elif action == 'points':
             response = client.post(
                 base + '/samples/delete',

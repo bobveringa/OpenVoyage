@@ -1263,23 +1263,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/trips/{trip_id}/tracking/samples/travel-mode": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update Track Sample Modes */
-        patch: operations["update_track_sample_modes_api_v1_trips__trip_id__tracking_samples_travel_mode_patch"];
-        trace?: never;
-    };
     "/api/v1/trips/{trip_id}/tracking/sessions": {
         parameters: {
             query?: never;
@@ -1382,6 +1365,23 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/trips/{trip_id}/tracking/sessions/{session_id}/travel-mode": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Set Session Travel Mode */
+        patch: operations["set_session_travel_mode_api_v1_trips__trip_id__tracking_sessions__session_id__travel_mode_patch"];
         trace?: never;
     };
     "/api/v1/trips/{trip_id}/tracking/sessions/{session_id}/upload-state": {
@@ -3698,16 +3698,19 @@ export interface components {
             /** Deleted Count */
             deleted_count: number;
         };
-        /** TrackSampleModeUpdateRequest */
-        TrackSampleModeUpdateRequest: {
-            /** Sample Ids */
-            sample_ids: string[];
+        /** TrackSampleModeChange */
+        TrackSampleModeChange: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
             travel_mode: components["schemas"]["TravelMode"];
-        };
-        /** TrackSampleModeUpdateResponse */
-        TrackSampleModeUpdateResponse: {
-            /** Updated Count */
-            updated_count: number;
+            /**
+             * Travel Mode Source
+             * @enum {string}
+             */
+            travel_mode_source: "AUTO" | "USER";
         };
         /** TrackSampleRequest */
         TrackSampleRequest: {
@@ -3769,6 +3772,31 @@ export interface components {
              */
             travel_mode_source: "AUTO" | "USER";
         };
+        /**
+         * TrackSessionModeRequest
+         * @description A mode for one session's samples, from a start sample to ``to_sample_id``.
+         *
+         *     The range starts at ``from_sample_id`` or right after ``after_sample_id``;
+         *     exactly one is required. ``travel_mode`` null hands the range back to
+         *     automatic detection.
+         */
+        TrackSessionModeRequest: {
+            /** After Sample Id */
+            after_sample_id?: string | null;
+            /** From Sample Id */
+            from_sample_id?: string | null;
+            /**
+             * To Sample Id
+             * Format: uuid
+             */
+            to_sample_id: string;
+            travel_mode: components["schemas"]["TravelMode"] | null;
+        };
+        /** TrackSessionModeResponse */
+        TrackSessionModeResponse: {
+            /** Changed */
+            changed: components["schemas"]["TrackSampleModeChange"][];
+        };
         /** TrackSessionPointReplacement */
         TrackSessionPointReplacement: {
             /** Id */
@@ -3777,7 +3805,6 @@ export interface components {
             latitude: number;
             /** Longitude */
             longitude: number;
-            travel_mode: components["schemas"]["TravelMode"];
         };
         /** TrackSessionPointsReplaceRequest */
         TrackSessionPointsReplaceRequest: {
@@ -9034,41 +9061,6 @@ export interface operations {
             };
         };
     };
-    update_track_sample_modes_api_v1_trips__trip_id__tracking_samples_travel_mode_patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                trip_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TrackSampleModeUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TrackSampleModeUpdateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_tracking_sessions_api_v1_trips__trip_id__tracking_sessions_get: {
         parameters: {
             query?: never;
@@ -9362,6 +9354,51 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrackingSessionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_session_travel_mode_api_v1_trips__trip_id__tracking_sessions__session_id__travel_mode_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                trip_id: string;
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackSessionModeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackSessionModeResponse"];
+                };
+            };
+            /** @description Deleted session or flight recording */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackingConflictResponse"];
                 };
             };
             /** @description Validation Error */

@@ -15,7 +15,9 @@ from models.api.geojson import GeoJsonLineString
 from models.api.posts import PostTimelineRouteSegmentResponse
 from models.api.tracking import (
     MAX_POST_CANDIDATES,
+    TrackSampleModeChange,
     TrackSampleRequest,
+    TrackSessionModeRequest,
     TrackingSessionCreateRequest,
     TrackingSessionEndRequest,
     TrackSessionPointsReplaceRequest,
@@ -71,6 +73,10 @@ class FlightRecordingActiveError(TrackingSessionConflictError):
 
 class TrackingSessionDeletedError(TrackingSessionConflictError):
     """A retained session identity must never be recreated."""
+
+
+class FlightSessionModeError(TrackingSessionConflictError):
+    """Flight recordings carry their own mode; it cannot be changed."""
 
 
 class TrackingValidationError(Exception):
@@ -469,6 +475,9 @@ class GpsTrackingService:
             if before_id is None or after_id is None:
                 raise TrackingSessionConflictError('Invalid point placement')
             before_row, after_row = by_id[before_id], by_id[after_id]
+            # Inserted points belong to the stretch they sit in, so a point added
+            # inside a USER TRAIN stretch doesn't split it. AUTO ones are
+            # re-classified by the refresh below.
             inserted = payload.points[start:index]
             interval = (after_row.recorded_at - before_row.recorded_at) / (
                 len(inserted) + 1
@@ -495,7 +504,8 @@ class GpsTrackingService:
                         recorded_at=before_row.recorded_at + interval * offset,
                         latitude=point.latitude,
                         longitude=point.longitude,
-                        travel_mode=point.travel_mode,
+                        travel_mode=before_row.travel_mode,
+                        travel_mode_source=before_row.travel_mode_source,
                     )
                 )
         for row in rows:
@@ -503,11 +513,7 @@ class GpsTrackingService:
             if replacement is None:
                 self.db.delete(row)
             else:
-                row.latitude, row.longitude, row.travel_mode = (
-                    replacement.latitude,
-                    replacement.longitude,
-                    replacement.travel_mode,
-                )
+                row.latitude, row.longitude = replacement.latitude, replacement.longitude
         self.db.add_all(additions)
         self.db.flush()
         self._refresh_session_derived_track(session)
@@ -978,40 +984,86 @@ class GpsTrackingService:
     # ------------------------------------------------------------------
     # Bulk sample operations
     # ------------------------------------------------------------------
-    def update_sample_modes(
+    def set_session_travel_mode(
         self,
         *,
         trip_id: uuid.UUID,
+        session_id: uuid.UUID,
         current_user_id: uuid.UUID,
-        sample_ids: list[uuid.UUID],
-        travel_mode: TravelMode,
-    ) -> int:
+        payload: TrackSessionModeRequest,
+    ) -> list[TrackSampleModeChange]:
+        """Set, or hand back to detection, the mode of a range of one session.
+
+        Returns every sample whose mode or source changed, including AUTO
+        neighbours that detection re-derived.
+        """
         self._require_trip_permission(
             trip_id=trip_id,
             user_id=current_user_id,
             permission=TripPermission.MANAGE_TRACKING,
         )
-        # Both edits re-derive a whole session, so they take the same trip lock
-        # uploads do rather than letting two of them interleave a read of the
-        # old points with a write of the new flags.
         self._lock_trip(trip_id)
-        affected_session_ids = self._require_all_samples_in_trip(
-            trip_id=trip_id,
-            sample_ids=sample_ids,
+        session = self.db.get(GpsTrackingSession, session_id, populate_existing=True)
+        if session is None or session.trip_id != trip_id:
+            raise TrackingSessionNotFoundError(f'Session not found: {session_id}')
+        if session.deleted_at is not None:
+            raise TrackingSessionDeletedError('This recording was deleted.')
+        # Checked before anything that calls _require_editable, which cancels a
+        # pending final flight track as a side effect.
+        if session.source in ('FLIGHT_ESTIMATE', 'FLIGHT_TRACK'):
+            raise FlightSessionModeError('Flight recordings keep their flight mode.')
+
+        before = self._session_modes(session_id)
+        index = {sample_id: position for position, sample_id in enumerate(before)}
+        start_id = payload.from_sample_id or payload.after_sample_id
+        if start_id not in index or payload.to_sample_id not in index:
+            raise TrackSampleNotFoundError(
+                'Every sample id must be a retained point in this recording'
+            )
+        start = index[start_id] + (0 if payload.from_sample_id else 1)
+        end = index[payload.to_sample_id]
+        if start > end:
+            raise TrackingValidationError('The range is empty')
+
+        mode, source = (
+            (payload.travel_mode, 'USER')
+            if payload.travel_mode is not None
+            else (TravelMode.UNKNOWN, 'AUTO')
         )
         self.db.execute(
             update(GpsTrackSample)
-            .where(
-                GpsTrackSample.trip_id == trip_id,
-                GpsTrackSample.id.in_(sample_ids),
-            )
-            .values(travel_mode=travel_mode, updated_at=utcnow())
+            .where(GpsTrackSample.id.in_(list(before)[start : end + 1]))
+            .values(travel_mode=mode, travel_mode_source=source, updated_at=utcnow())
         )
-        # Travel mode splits the track into separately simplified stretches, so
+        # Mode splits the track into separately simplified stretches, so
         # changing it changes which points are drawn.
-        self._refresh_derived_tracks_for_sessions(affected_session_ids)
+        self._refresh_session_derived_track(session)
+        after = self._session_modes(session_id)
         self.db.commit()
-        return len(sample_ids)
+        return [
+            TrackSampleModeChange(
+                id=sample_id,
+                travel_mode=TravelMode(mode_and_source[0]),
+                travel_mode_source=mode_and_source[1],
+            )
+            for sample_id, mode_and_source in after.items()
+            if before.get(sample_id) != mode_and_source
+        ]
+
+    def _session_modes(self, session_id: uuid.UUID) -> dict[uuid.UUID, tuple[str, str]]:
+        """``(mode, source)`` per sample, in sample order."""
+        return {
+            row.id: (row.travel_mode, row.travel_mode_source)
+            for row in self.db.execute(
+                select(
+                    GpsTrackSample.id,
+                    GpsTrackSample.travel_mode,
+                    GpsTrackSample.travel_mode_source,
+                )
+                .where(GpsTrackSample.session_id == session_id)
+                .order_by(GpsTrackSample.recorded_at.asc(), GpsTrackSample.id.asc())
+            )
+        }
 
     def delete_samples(
         self,

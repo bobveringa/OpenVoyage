@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 from typing import Literal, Self
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from models.database.gps_tracking import GpsTrackSample
 from models.database.travel import TravelMode
@@ -181,21 +181,41 @@ class GpsPostCandidateResponse(BaseModel):
 # ---------------------------------------------------------------------------
 # Bulk sample operations
 # ---------------------------------------------------------------------------
-class TrackSampleModeUpdateRequest(BaseModel):
-    sample_ids: list[uuid.UUID] = Field(
-        min_length=1,
-        max_length=MAX_SAMPLE_IDS_PER_REQUEST,
-    )
+class TrackSessionModeRequest(BaseModel):
+    """A mode for one session's samples, from a start sample to ``to_sample_id``.
+
+    The range starts at ``from_sample_id`` or right after ``after_sample_id``;
+    exactly one is required. ``travel_mode`` null hands the range back to
+    automatic detection.
+    """
+
+    from_sample_id: uuid.UUID | None = None
+    after_sample_id: uuid.UUID | None = None
+    to_sample_id: uuid.UUID
+    travel_mode: TravelMode | None
+
+    @model_validator(mode='after')
+    def require_one_start(self) -> Self:
+        if (self.from_sample_id is None) == (self.after_sample_id is None):
+            raise ValueError('Give exactly one of from_sample_id and after_sample_id')
+        return self
+
+
+class TrackSampleModeChange(BaseModel):
+    id: uuid.UUID
     travel_mode: TravelMode
-
-    @field_validator('sample_ids')
-    @classmethod
-    def validate_unique(cls, sample_ids: list[uuid.UUID]) -> list[uuid.UUID]:
-        return _reject_duplicates(sample_ids)
+    travel_mode_source: Literal['AUTO', 'USER']
 
 
-class TrackSampleModeUpdateResponse(BaseModel):
-    updated_count: int
+class TrackSessionModeResponse(BaseModel):
+    # Every sample of the session whose mode or source differs from before this
+    # request: the requested range plus any AUTO neighbours detection changed.
+    changed: list[TrackSampleModeChange]
+
+
+class TrackingFlightSessionDetail(BaseModel):
+    code: Literal['flight_session'] = 'flight_session'
+    message: str
 
 
 class TrackSampleDeleteRequest(BaseModel):
@@ -218,7 +238,6 @@ class TrackSessionPointReplacement(BaseModel):
     id: uuid.UUID | None = None
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
-    travel_mode: TravelMode
 
 
 class TrackSessionPointsReplaceRequest(BaseModel):

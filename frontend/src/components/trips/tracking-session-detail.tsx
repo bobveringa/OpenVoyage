@@ -224,7 +224,6 @@ export function TrackingSessionDetail({
           ...(existingIds.has(point.id) ? { id: point.id } : {}),
           latitude: point.latitude,
           longitude: point.longitude,
-          travel_mode: point.travel_mode,
         })),
       })
       await onSaved()

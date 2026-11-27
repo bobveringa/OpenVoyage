@@ -242,10 +242,11 @@ def test_changing_travel_mode_redraws_the_display_track(
     assert _flags(db_session, middle)['retained'] is False
 
     response = client.patch(
-        f'{api_prefix}/trips/{trip.id}/tracking/samples/travel-mode',
+        f'{api_prefix}/trips/{trip.id}/tracking/sessions/{session_id}/travel-mode',
         headers=_auth_headers(owner),
         json={
-            'sample_ids': [str(sample_id) for sample_id in sample_ids[4:]],
+            'from_sample_id': str(sample_ids[4]),
+            'to_sample_id': str(sample_ids[-1]),
             'travel_mode': 'CAR',
         },
     )
