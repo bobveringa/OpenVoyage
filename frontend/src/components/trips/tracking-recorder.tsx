@@ -13,6 +13,11 @@ import type { TravelMode } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { Select } from '@/components/ui/select'
 import { formatDateTime } from '@/lib/date-time'
+import {
+  isActivityRecognitionAvailable,
+  requestActivityRecognition,
+} from '@/native/tracking-onboarding'
+import { readTrackingSettings, writeTrackingSettings } from '@/tracking/tracking-settings'
 import { cn } from '@/lib/utils'
 import { TRAVEL_MODE_OPTIONS } from '@/tracking/travel-mode-options'
 import { describeUploaderStatus } from '@/tracking/uploader-status'
@@ -287,6 +292,7 @@ export function TrackingReady({
           </p>
         </div>
       </div>
+      <ActivityHintsStep />
       <Button
         className="mt-5 h-12 w-full"
         disabled={disabled}
@@ -299,6 +305,50 @@ export function TrackingReady({
         Records offline. Start online to enable background uploads; reopen online if upload authorization expires.
       </p>
     </section>
+  )
+}
+
+/**
+ * The optional "Physical activity" setup step. Shown once, on phones with
+ * Google Play Services only; the tracking settings hold the toggle after that.
+ */
+export function ActivityHintsStep() {
+  const [visible, setVisible] = useState(false)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void Promise.all([isActivityRecognitionAvailable(), readTrackingSettings()])
+      .then(([available, settings]) => {
+        if (alive) setVisible(available && settings.activityHints === null)
+      })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+  if (!visible) return null
+
+  async function answer(allow: boolean) {
+    setBusy(true)
+    try {
+      const granted = allow ? await requestActivityRecognition() : false
+      const settings = await readTrackingSettings()
+      await writeTrackingSettings({ ...settings, activityHints: granted })
+      setVisible(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-5 rounded-xl border border-border bg-card p-4" role="group" aria-label="Physical activity">
+      <p className="text-sm font-medium">Physical activity</p>
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">
+        Helps tell walking, cycling and driving apart. Only used to pick transport icons.
+      </p>
+      <div className="mt-3 flex justify-end gap-2">
+        <Button disabled={busy} onClick={() => void answer(false)} size="sm" type="button" variant="ghost">Skip</Button>
+        <Button disabled={busy} onClick={() => void answer(true)} size="sm" type="button">Allow</Button>
+      </div>
+    </div>
   )
 }
 

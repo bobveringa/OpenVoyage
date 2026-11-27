@@ -9,6 +9,9 @@ interface TrackingOnboardingPlugin {
   requestNotificationPermission(): Promise<{ granted: boolean }>
   isBackgroundLocationGranted(): Promise<{ granted: boolean }>
   requestBackgroundLocation(): Promise<{ granted: boolean }>
+  isActivityRecognitionAvailable(): Promise<{ available: boolean }>
+  isActivityRecognitionGranted(): Promise<{ granted: boolean }>
+  requestActivityRecognition(): Promise<{ granted: boolean }>
 }
 
 // Android-only custom plugin (android/app/.../TrackingOnboardingPlugin.java).
@@ -54,4 +57,27 @@ export async function requestBackgroundLocation(): Promise<boolean> {
     return true
   }
   return (await TrackingOnboarding.requestBackgroundLocation()).granted
+}
+
+// Activity hints for transport mode icons need Google Play Services. Phones
+// without it, and the browser, never offer them.
+export async function isActivityRecognitionAvailable(): Promise<boolean> {
+  if (!isNativePlatform()) {
+    return false
+  }
+  return (await TrackingOnboarding.isActivityRecognitionAvailable()).available
+}
+
+export async function isActivityRecognitionGranted(): Promise<boolean> {
+  if (!isNativePlatform()) {
+    return false
+  }
+  return (await TrackingOnboarding.isActivityRecognitionGranted()).granted
+}
+
+export async function requestActivityRecognition(): Promise<boolean> {
+  if (!isNativePlatform()) {
+    return false
+  }
+  return (await TrackingOnboarding.requestActivityRecognition()).granted
 }

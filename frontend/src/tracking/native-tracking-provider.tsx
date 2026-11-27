@@ -41,6 +41,8 @@ function config(settings: TrackingSettings) {
     powerLevel: baseline.powerLevel,
     baselineIntervalSeconds: baseline.intervalSeconds,
     baselinePowerLevel: baseline.powerLevel,
+    // Hints are only used once the user allowed them (Play phones only).
+    activityHints: settings.activityHints === true,
     minIntervalSeconds: Math.max(
       5,
       baseline.intervalSeconds /

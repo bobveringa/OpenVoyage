@@ -76,6 +76,7 @@ public class TrackingService extends Service {
     static final String EXTRA_BASELINE_INTERVAL_MS = "baselineIntervalMs";
     static final String EXTRA_BASELINE_POWER_LEVEL = "baselinePowerLevel";
     static final String EXTRA_SMART_PRECISION = "smartPrecision";
+    static final String EXTRA_ACTIVITY_HINTS = "activityHints";
     static final String EXTRA_RECORDING_TOKEN = "recordingToken";
 
     static final String SOURCE_AUTO = "auto";
@@ -196,6 +197,7 @@ public class TrackingService extends Service {
     private volatile long anchorWallMs = 0L;
     private volatile String recordingToken = "";
     private volatile int smartPrecision = 3;
+    private volatile boolean activityHints = false;
     private SensorManager sensorManager;
     private Sensor significantMotionSensor;
     private TriggerEventListener motionTrigger;
@@ -408,6 +410,7 @@ public class TrackingService extends Service {
                 startedAtMs = intent.getLongExtra(EXTRA_STARTED_AT, System.currentTimeMillis());
                 movementDetector = new NativeMovementDetector();
                 adaptiveDecision = null;
+                MotionHints.reset(this);
                 // C7: the anchor pair is captured once, at the same genuine
                 // start that sets startedAtMs — never on a reconfigure or a
                 // process-kill restart, which restore it instead (below).
@@ -462,6 +465,9 @@ public class TrackingService extends Service {
         }
         applyAdaptivePolicy(true);
         schedulePowerCheck();
+        // The settings toggle applies to a recording in progress too.
+        if (activityHints && engine instanceof FusedLocationEngine) MotionHints.start(this);
+        else MotionHints.stop(this);
     }
 
     private void handleStopFromNotification() {
@@ -497,6 +503,7 @@ public class TrackingService extends Service {
         if (intent.hasExtra(EXTRA_LOCATION_SOURCE)) {
             locationSource = intent.getStringExtra(EXTRA_LOCATION_SOURCE);
         }
+        activityHints = intent.getBooleanExtra(EXTRA_ACTIVITY_HINTS, activityHints);
     }
 
     private void persistConfig(SharedPreferences prefs) {
@@ -515,6 +522,7 @@ public class TrackingService extends Service {
                 .putLong(EXTRA_ANCHOR_WALL_MS, anchorWallMs)
                 .putString(EXTRA_RECORDING_TOKEN, recordingToken)
                 .putInt(EXTRA_SMART_PRECISION, smartPrecision)
+                .putBoolean(EXTRA_ACTIVITY_HINTS, activityHints)
                 .apply();
     }
 
@@ -541,6 +549,7 @@ public class TrackingService extends Service {
         anchorWallMs = prefs.getLong(EXTRA_ANCHOR_WALL_MS, anchorWallMs);
         recordingToken = prefs.getString(EXTRA_RECORDING_TOKEN, recordingToken);
         smartPrecision = prefs.getInt(EXTRA_SMART_PRECISION, smartPrecision);
+        activityHints = prefs.getBoolean(EXTRA_ACTIVITY_HINTS, activityHints);
     }
 
     /** Re-evaluates smart policy on the service's main looper. */
@@ -704,6 +713,10 @@ public class TrackingService extends Service {
         );
 
         armMotionTrigger();
+        // Hints only add a field to fixes recorded anyway (Play phones only).
+        if (activityHints && newEngine instanceof FusedLocationEngine) {
+            MotionHints.start(this);
+        }
 
         if (tracking && engine == newEngine && lastFixAtMs == 0L) {
             // Passive/sparse recording requests can wait minutes for their
@@ -738,6 +751,7 @@ public class TrackingService extends Service {
     private void removeLocationUpdates() {
         cancelNoFixCheck();
         disarmMotionTrigger();
+        MotionHints.stop(this);
         TrackingLookupReceiver.cancel(this, recordingToken);
         if (engine != null) {
             engine.stop();
@@ -902,6 +916,7 @@ public class TrackingService extends Service {
         cancelNoFixCheck();
         cancelPowerCheck();
         disarmMotionTrigger();
+        MotionHints.stop(this);
         TrackingLookupReceiver.cancel(this, recordingToken);
         synchronized (this) {
             if (engine != null) {
@@ -1090,6 +1105,7 @@ public class TrackingService extends Service {
                 .putBoolean(PREF_TRACKING, false)
                 .apply();
         removeLocationUpdates();
+        MotionHints.reset(this);
         cancelPowerCheck();
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE);
         stopSelf();

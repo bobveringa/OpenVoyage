@@ -324,6 +324,11 @@ final class TrackingStore extends SQLiteOpenHelper {
         put(p, "heading_degrees", l.hasBearing() ? l.getBearing() : null);
         put(p, "altitude_meters", l.hasAltitude() ? l.getAltitude() : null);
         put(p, "travel_mode", s.optString("travelMode", "UNKNOWN"));
+        if (last != null) {
+            // The hop into this fix. Left out when hints are off or unknown.
+            String activity = MotionHints.choose(context, last.optLong("elapsed"), at);
+            if (activity != null) put(p, "activity", activity);
+        }
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {

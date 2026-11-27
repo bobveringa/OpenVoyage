@@ -26,6 +26,10 @@ import { LoadingState } from '@/components/ui/empty-state'
 import { Select } from '@/components/ui/select'
 import { getCurrentServerUrl, setStoredServerUrl } from '@/native/server-config'
 import {
+  isActivityRecognitionAvailable,
+  requestActivityRecognition,
+} from '@/native/tracking-onboarding'
+import {
   MANUAL_INTERVAL_OPTIONS_SECONDS,
   PRECISION_PRESETS,
   precisionPreset,
@@ -221,6 +225,11 @@ export function TrackingSettingsPage({
               </label>
             </div>
           )}
+
+          <ActivityHintsToggle
+            enabled={settings.activityHints === true}
+            onChange={(activityHints) => updateSettings({ activityHints })}
+          />
 
           <AdvancedSection
             activeSession={Boolean(activeSession)}
@@ -508,5 +517,54 @@ function AdvancedSection({
         </label>
       </div>
     </details>
+  )
+}
+
+/** Play phones only: activity recognition hints for transport mode icons. */
+function ActivityHintsToggle({
+  enabled,
+  onChange,
+}: {
+  enabled: boolean
+  onChange: (enabled: boolean) => void
+}) {
+  const [available, setAvailable] = useState(false)
+  const [denied, setDenied] = useState(false)
+  useEffect(() => {
+    void isActivityRecognitionAvailable().then(setAvailable).catch(() => setAvailable(false))
+  }, [])
+  if (!available) return null
+
+  async function toggle(next: boolean) {
+    setDenied(false)
+    if (!next) {
+      onChange(false)
+      return
+    }
+    const granted = await requestActivityRecognition()
+    setDenied(!granted)
+    onChange(granted)
+  }
+
+  return (
+    <label className="flex items-start gap-2.5 text-sm">
+      <input
+        checked={enabled}
+        className="mt-0.5 size-4 accent-primary"
+        onChange={(event) => void toggle(event.target.checked)}
+        type="checkbox"
+      />
+      <span className="space-y-0.5">
+        <span className="block font-medium text-foreground">Physical activity</span>
+        <span className="block text-xs text-muted-foreground">
+          Helps tell walking, cycling and driving apart. Only used to pick transport icons.
+        </span>
+        {denied ? (
+          <span className="block text-xs text-destructive" role="alert">
+            Android did not allow physical activity. You can allow it in the app's settings.
+          </span>
+        ) : null}
+      </span>
+    </label>
   )
 }
