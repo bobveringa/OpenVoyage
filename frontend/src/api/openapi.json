@@ -3951,8 +3951,45 @@
         "title": "PostTimelineRouteResponse",
         "type": "object"
       },
+      "PostTimelineRouteSegmentEdit": {
+        "description": "The GPS fixes a member changes when correcting a segment's mode.",
+        "properties": {
+          "after_sample_id": {
+            "format": "uuid",
+            "title": "After Sample Id",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "to_sample_id": {
+            "format": "uuid",
+            "title": "To Sample Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id",
+          "after_sample_id",
+          "to_sample_id"
+        ],
+        "title": "PostTimelineRouteSegmentEdit",
+        "type": "object"
+      },
       "PostTimelineRouteSegmentResponse": {
         "properties": {
+          "edit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PostTimelineRouteSegmentEdit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "geometry": {
             "$ref": "#/components/schemas/GeoJsonLineString"
           },

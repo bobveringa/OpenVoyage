@@ -16,11 +16,13 @@ const PICKABLE_MODES: readonly TravelMode[] = [
  * keeps it without an icon.
  */
 export function TravelModePicker({
+  columns = 2,
   current,
   disabled = false,
   label = 'Transport mode',
   onPick,
 }: {
+  columns?: 2 | 3
   /** The stretch's mode now; a USER mode marks that option as chosen. */
   current?: { travelMode: TravelMode; source: 'AUTO' | 'USER' } | null
   disabled?: boolean
@@ -46,7 +48,7 @@ export function TravelModePicker({
     </button>
   )
   return (
-    <div aria-label={label} className="grid grid-cols-2 gap-1.5" role="group">
+    <div aria-label={label} className={cn('grid gap-1.5', columns === 3 ? 'grid-cols-3' : 'grid-cols-2')} role="group">
       {option('automatic', 'Automatic', <Sparkles aria-hidden="true" className="size-4 shrink-0" />, null)}
       {PICKABLE_MODES.map((mode) => {
         const Icon = getTravelModeIcon(mode)

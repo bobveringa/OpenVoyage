@@ -994,6 +994,7 @@ export function TripManagementDialog({
   accessToken,
   canManageLiveSharing,
   canManageTrip,
+  gpsSessionId = null,
   error,
   isSaving,
   mediaStatus,
@@ -1024,6 +1025,8 @@ export function TripManagementDialog({
   accessToken?: string | null
   canManageLiveSharing: boolean
   canManageTrip: boolean
+  /** A recording the GPS section opens in its editor. */
+  gpsSessionId?: string | null
   error: string | null
   isSaving: boolean
   mediaStatus?: string | null
@@ -1223,6 +1226,7 @@ export function TripManagementDialog({
                 accessToken={accessToken}
                 canManageLiveSharing={canManageLiveSharing}
                 onTrackingChanged={onTrackingChanged}
+                openSessionId={gpsSessionId}
                 tripId={tripId}
                 tripTitle={trip.name}
               />

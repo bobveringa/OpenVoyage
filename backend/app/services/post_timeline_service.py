@@ -15,6 +15,7 @@ from models.database.user import User, UserProfile
 from services.gps.tracking_service import GpsTrackingService, TimelineGeometry
 from services.trip_errors import TripNotFoundError
 from services.trip_access import get_trip_read_access
+from services.trip_authorization import TripPermission, role_has_permission
 from services.gps.flight_tracking_service import FlightTrackingService
 from models.api.flights import FlightJourneyResponse
 
@@ -112,6 +113,15 @@ class PostTimelineService:
             posts=posts,
             is_member=access.membership is not None,
             share_live_location=access.trip.share_live_location,
+            # Sample ids are internal: only members who may correct modes,
+            # and never through a share link.
+            can_manage_tracking=(
+                access.membership is not None
+                and access.share_link is None
+                and role_has_permission(
+                    access.membership.role, TripPermission.MANAGE_TRACKING
+                )
+            ),
         )
 
         entries: list[PostTimelineEntry] = []

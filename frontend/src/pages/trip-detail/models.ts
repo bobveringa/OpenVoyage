@@ -159,6 +159,8 @@ export type TravelPostRouteSegment = {
   travelMode: TravelMode
   visibleToMembersOnly?: boolean
   source?: 'MOBILE_GPS' | 'FLIGHT_ESTIMATE' | 'FLIGHT_TRACK' | 'POST_CONNECTOR'
+  /** The GPS fixes behind this segment; only sent to members who manage tracking. */
+  edit?: { sessionId: string; afterSampleId: string; toSampleId: string } | null
 }
 
 /** GPS-derived map data that does not belong to any single post. */

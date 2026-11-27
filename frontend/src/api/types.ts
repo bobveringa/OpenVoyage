@@ -3107,8 +3107,30 @@ export interface components {
             /** Segments */
             segments: components["schemas"]["PostTimelineRouteSegmentResponse"][];
         };
+        /**
+         * PostTimelineRouteSegmentEdit
+         * @description The GPS fixes a member changes when correcting a segment's mode.
+         */
+        PostTimelineRouteSegmentEdit: {
+            /**
+             * After Sample Id
+             * Format: uuid
+             */
+            after_sample_id: string;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /**
+             * To Sample Id
+             * Format: uuid
+             */
+            to_sample_id: string;
+        };
         /** PostTimelineRouteSegmentResponse */
         PostTimelineRouteSegmentResponse: {
+            edit?: components["schemas"]["PostTimelineRouteSegmentEdit"] | null;
             geometry: components["schemas"]["GeoJsonLineString"];
             /**
              * Source

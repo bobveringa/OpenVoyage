@@ -33,3 +33,49 @@ test('badges are re-placed after zooming out, never overlapping', async ({ page 
     }
   }
 })
+
+test('a member corrects a stretch from its badge', async ({ page }) => {
+  await page.goto('/tests/e2e/fixtures/mode-badges.html?editable')
+  const car = page.locator('.trip-map-mode-badge[data-travel-mode="CAR"]')
+  await expect(car).toHaveAttribute('data-editable', 'true')
+  await expect(car).toHaveAttribute('role', 'button')
+  await expect(car).toHaveAttribute('aria-label', 'Car. Change transport')
+  await car.click()
+  const dialog = page.getByRole('dialog', { name: 'Change transport' })
+  await expect(dialog).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('map-correction.png') })
+  await dialog.getByRole('button', { name: 'Train', exact: true }).click()
+  // The run spans the post, so the range runs from the first segment's start
+  // to the last segment's end.
+  await expect(page.getByTestId('requests')).toHaveText(JSON.stringify([
+    { sessionId: 'session-1', afterSampleId: 's3', toSampleId: 's12', travelMode: 'TRAIN' },
+  ]))
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('.trip-map-mode-badge[data-travel-mode="TRAIN"]')).toBeVisible()
+  await expect(page.locator('.trip-map-mode-badge[data-travel-mode="CAR"]')).toHaveCount(0)
+
+  await page.locator('.trip-map-mode-badge[data-travel-mode="TRAIN"]').click()
+  await dialog.getByRole('button', { name: 'Open in editor' }).click()
+  await expect(page.getByTestId('opened')).toHaveText('session-1')
+})
+
+test('a refused correction keeps the old icon and says why', async ({ page }) => {
+  await page.goto('/tests/e2e/fixtures/mode-badges.html?editable&fail')
+  await page.locator('.trip-map-mode-badge[data-travel-mode="WALK"]').click()
+  const dialog = page.getByRole('dialog', { name: 'Change transport' })
+  await dialog.getByRole('button', { name: 'Bike', exact: true }).click()
+  await expect(dialog.getByRole('alert')).toHaveText('The server refused the change.')
+  await expect(page.locator('.trip-map-mode-badge[data-travel-mode="WALK"]')).toBeVisible()
+})
+
+for (const [name, query] of [['a viewer or share-link reader', '?editable&no-ranges'], ['a map without editing', '']]) {
+  test(`badges are display-only for ${name}`, async ({ page }) => {
+    await page.goto(`/tests/e2e/fixtures/mode-badges.html${query}`)
+    const car = page.locator('.trip-map-mode-badge[data-travel-mode="CAR"]')
+    await expect(car).toHaveAttribute('data-editable', 'false')
+    await expect(car).toHaveAttribute('role', 'img')
+    await expect(page.locator('.trip-map-mode-badge-icon.leaflet-interactive')).toHaveCount(0)
+    await car.click({ force: true })
+    await expect(page.getByRole('dialog', { name: 'Change transport' })).toHaveCount(0)
+  })
+}

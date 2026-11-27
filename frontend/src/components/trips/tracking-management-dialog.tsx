@@ -10,7 +10,7 @@ import {
   Square,
   Trash2,
 } from 'lucide-react'
-import { useCallback, useContext, useEffect, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 
 import {
   deleteTrackingSession,
@@ -41,6 +41,8 @@ type TrackingManagementPanelProps = {
   accessToken: string
   canManageLiveSharing: boolean
   onTrackingChanged: () => void
+  /** A recording to open in the editor straight away ("Open in editor" on the map). */
+  openSessionId?: string | null
   tripId: string
   tripTitle: string
 }
@@ -179,6 +181,7 @@ export function TrackingManagementPanel({
   accessToken,
   canManageLiveSharing,
   onTrackingChanged,
+  openSessionId = null,
   tripId,
   tripTitle,
 }: TrackingManagementPanelProps) {
@@ -306,6 +309,14 @@ export function TrackingManagementPanel({
       setIsBusy(false)
     }
   }
+  const openedFromMap = useRef<string | null>(null)
+  useEffect(() => {
+    if (!openSessionId || openedFromMap.current === openSessionId) return
+    if (!sessions.some((session) => session.id === openSessionId)) return
+    openedFromMap.current = openSessionId
+    void openSession(openSessionId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per requested recording
+  }, [openSessionId, sessions])
   const selectedSession = sessions.find((s) => s.id === selectedSessionId)
 
   const isLiveLocationPending = isLoading || isUpdatingLiveSharing

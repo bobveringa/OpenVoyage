@@ -9,13 +9,15 @@ import {
   shiftWorldCoordinate,
   shiftWorldRoute,
 } from '@/lib/map-world-copies'
-import { Compass, MapPin } from 'lucide-react'
+import { Compass, MapPin, X } from 'lucide-react'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { PlanningSessionContext } from './planning-session'
 import { airportTransferLabel, getAirportTransfers, type AirportTransfer } from './airport-transfers'
 import { flightFocusCoordinates } from './flight-map-focus'
 import { stayTypeIconHtml, type StayType } from './stay-types'
-import { buildModeRuns, modeBadgeHtml, placeModeBadges } from './trip-map-mode-badges'
+import { buildModeRuns, modeBadgeHtml, placeModeBadges, type ModeBadgeEdit, type ModeBadgeRun } from './trip-map-mode-badges'
+import { TravelModeEditContext } from './travel-mode-edit-context'
+import { TravelModePicker } from '@/components/trips/travel-mode-picker'
 import { sameMarkerPoint } from './stop-marker-utils'
 
 import {
@@ -82,6 +84,7 @@ type RouteSegment = {
   segmentIndex?: number
   /** A faint dotted join from a route endpoint to its stop pin. */
   joiner?: boolean
+  edit?: ModeBadgeEdit | null
 }
 
 /** Route ends closer than this to their stop pin need no joiner. */
@@ -376,6 +379,15 @@ export function TripLeafletMap({
   const gpsPostCandidatesRef = useRef(gpsPostCandidates)
   const routeEndpointLayerRef = useRef<RepeatedWorldLayer | null>(null)
   const modeBadgeLayerRef = useRef<RepeatedWorldLayer | null>(null)
+  const modeEditing = useContext(TravelModeEditContext)
+  const modeEditingRef = useRef(modeEditing)
+  modeEditingRef.current = modeEditing
+  const [modeEditor, setModeEditor] = useState<{
+    run: ModeBadgeRun
+    point: { x: number; y: number }
+    busy: boolean
+    error: string | null
+  } | null>(null)
   const fittedViewRef = useRef<string | null>(null)
   const postMarkerKey = JSON.stringify(travelPosts.map(post => [post.id, post.coordinates, createPostBubbleHtml(post, false)]))
   const routeKey = createRouteKey(
@@ -618,18 +630,30 @@ export function TripLeafletMap({
     return () => window.cancelAnimationFrame(animationFrameId)
   }, [fitMode, isTripOngoing, mobilePickerStopId, routeKey, routeMode, themeMode, themePalette, onAirportTransferSelect])
 
+  const canEditModes = modeEditing !== null
   useEffect(() => {
     const map = mapRef.current
     const badgeLayer = modeBadgeLayerRef.current
     if (!map || !badgeLayer) return
+    const openEditor = canEditModes
+      ? (run: ModeBadgeRun, coordinate: L.LatLngTuple) => setModeEditor({
+          run, point: map.latLngToContainerPoint(coordinate), busy: false, error: null,
+        })
+      : undefined
     const renderBadges = () => badgeLayer.render((layer, offset) => {
       if (routeMode !== 'travel-timeline') return
-      renderModeBadgeLayer(map, layer, travelPostsRef.current, trackingGeometryRef.current.openingRoute, offset)
+      renderModeBadgeLayer(map, layer, travelPostsRef.current, trackingGeometryRef.current.openingRoute, offset, openEditor)
     })
+    const closeEditor = () => setModeEditor(null)
     renderBadges()
+    setModeEditor(null)
     map.on('zoomend', renderBadges)
-    return () => { map.off('zoomend', renderBadges) }
-  }, [routeKey, routeMode, showZoomControls, mobilePickerStopId])
+    map.on('movestart zoomstart', closeEditor)
+    return () => {
+      map.off('zoomend', renderBadges)
+      map.off('movestart zoomstart', closeEditor)
+    }
+  }, [routeKey, routeMode, showZoomControls, mobilePickerStopId, canEditModes])
 
   const stopPinKey = JSON.stringify(stops.map((stop) => [stop.id, stop.title, stop.notes, ...getStopCoordinates(stop)]))
   const stayPinKey = JSON.stringify(stayPins)
@@ -841,12 +865,63 @@ export function TripLeafletMap({
     )
   }, [fitMode, resetNonce, routeMode])
 
+  const pickMode = async (travelMode: TravelMode | null) => {
+    const editor = modeEditor
+    const editing = modeEditingRef.current
+    if (!editor?.run.edit || !editing) return
+    setModeEditor({ ...editor, busy: true, error: null })
+    try {
+      await editing.changeTravelMode(editor.run.edit, travelMode)
+      setModeEditor(null)
+    } catch (error) {
+      // Keep the old icon; say why the change didn't happen.
+      setModeEditor({ ...editor, busy: false, error: error instanceof Error ? error.message : 'Could not change the transport.' })
+    }
+  }
+
   return (
-    <div
-      aria-label="Interactive trip route map"
-      className="trip-leaflet-map absolute inset-0"
-      ref={mapContainerRef}
-    />
+    <>
+      <div
+        aria-label="Interactive trip route map"
+        className="trip-leaflet-map absolute inset-0"
+        ref={mapContainerRef}
+      />
+      {modeEditor && modeEditing ? (
+        <div
+          aria-label="Change transport"
+          className="absolute z-[900] max-h-[calc(100%-1rem)] w-[22rem] max-w-[calc(100%-1rem)] space-y-2 overflow-y-auto rounded-2xl border border-border bg-card p-3 text-sm shadow-soft"
+          onKeyDown={(event) => { if (event.key === 'Escape') setModeEditor(null) }}
+          role="dialog"
+          style={{
+            left: Math.max(8, Math.min(modeEditor.point.x - 176, (mapContainerRef.current?.clientWidth ?? 0) - 360)),
+            // Open away from the nearer edge, so the badge stays visible.
+            ...(modeEditor.point.y > (mapContainerRef.current?.clientHeight ?? 0) / 2
+              ? { bottom: Math.max(8, (mapContainerRef.current?.clientHeight ?? 0) - modeEditor.point.y + 18) }
+              : { top: Math.max(8, modeEditor.point.y + 18) }),
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-medium">Change transport</p>
+            <Button aria-label="Close" className="size-8" onClick={() => setModeEditor(null)} size="icon" type="button" variant="ghost">
+              <X aria-hidden="true" className="size-4" />
+            </Button>
+          </div>
+          <TravelModePicker columns={3} disabled={modeEditor.busy} onPick={(travelMode) => void pickMode(travelMode)} />
+          {modeEditor.error ? <p className="text-xs text-destructive" role="alert">{modeEditor.error}</p> : null}
+          <button
+            className="text-xs font-medium text-primary underline-offset-2 hover:underline"
+            onClick={() => {
+              const sessionId = modeEditor.run.edit?.sessionId
+              setModeEditor(null)
+              if (sessionId) modeEditingRef.current?.openRecording(sessionId)
+            }}
+            type="button"
+          >
+            Open in editor
+          </button>
+        </div>
+      ) : null}
+    </>
   )
 }
 
@@ -1058,6 +1133,7 @@ function renderModeBadgeLayer(
   travelPosts: readonly TravelPost[],
   openingRoute: TravelPostRoute | null,
   longitudeOffset: number,
+  onEdit?: (run: ModeBadgeRun, coordinate: L.LatLngTuple) => void,
 ) {
   const segments = [
     ...toPostRouteSegments(openingRoute),
@@ -1067,18 +1143,30 @@ function renderModeBadgeLayer(
   const project = (coordinate: readonly [number, number, number?]) => map.project(L.latLng(coordinate[0], coordinate[1]), zoom)
   const obstacles = travelPosts.flatMap((post) => [-360, 0, 360].map((shift) =>
     project(shiftWorldCoordinate(post.coordinates, shift))))
-  for (const badge of placeModeBadges(buildModeRuns(segments), project, obstacles)) {
-    L.marker(shiftWorldCoordinate([badge.coordinate[0], badge.coordinate[1]], longitudeOffset), {
+  const runs = buildModeRuns(segments).map((run) => (onEdit ? run : { ...run, edit: null }))
+  for (const badge of placeModeBadges(runs, project, obstacles)) {
+    const coordinate = shiftWorldCoordinate([badge.coordinate[0], badge.coordinate[1]], longitudeOffset)
+    const editable = Boolean(onEdit && badge.run.edit)
+    const marker = L.marker(coordinate, {
       icon: L.divIcon({
         className: 'trip-map-div-icon trip-map-mode-badge-icon',
         html: modeBadgeHtml(badge.run),
         iconAnchor: [12, 12],
         iconSize: [24, 24],
       }),
-      interactive: false,
+      interactive: editable,
       keyboard: false,
       zIndexOffset: 200,
     }).addTo(layer)
+    if (!editable) continue
+    marker.on('click', () => onEdit!(badge.run, coordinate))
+    marker.getElement()?.querySelector('.trip-map-mode-badge')?.addEventListener('keydown', (event) => {
+      const key = (event as KeyboardEvent).key
+      if (key === 'Enter' || key === ' ') {
+        event.preventDefault()
+        onEdit!(badge.run, coordinate)
+      }
+    })
   }
 }
 
@@ -1723,6 +1811,7 @@ function toPostRouteSegments(route: TravelPostRoute | null): RouteSegment[] {
     routeType: 'SIMPLE' as const,
     travelMode: segment.travelMode,
     visibleToMembersOnly: segment.visibleToMembersOnly,
+    edit: segment.edit ?? null,
   }))
 }
 

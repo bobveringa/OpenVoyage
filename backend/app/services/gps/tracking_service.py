@@ -12,7 +12,10 @@ from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from models.api.geojson import GeoJsonLineString
-from models.api.posts import PostTimelineRouteSegmentResponse
+from models.api.posts import (
+    PostTimelineRouteSegmentEdit,
+    PostTimelineRouteSegmentResponse,
+)
 from models.api.tracking import (
     MAX_POST_CANDIDATES,
     TrackSampleModeChange,
@@ -1148,6 +1151,7 @@ class GpsTrackingService:
         posts: list[Post],
         is_member: bool,
         share_live_location: bool,
+        can_manage_tracking: bool = False,
     ) -> TimelineGeometry:
         """Build every GPS-derived route the post timeline exposes.
 
@@ -1159,6 +1163,16 @@ class GpsTrackingService:
         gps_anchors = self._load_gps_anchors(trip_id)
 
         gps_anchors, flight_intervals, _ = self._flight_anchors(trip_id, gps_anchors)
+        # Segment edit ranges point at fixes already loaded here.
+        self._edit_fixes = (
+            [
+                anchor
+                for anchor in gps_anchors
+                if anchor.source == 'MOBILE_GPS' and anchor.sample_id is not None
+            ]
+            if can_manage_tracking
+            else None
+        )
         open_session_ids = set(
             self.db.scalars(
                 select(GpsTrackingSession.id).where(
@@ -1465,10 +1479,13 @@ class GpsTrackingService:
                 or member_only != current_member_only
             ):
                 segments.append(
-                    self._segment(
-                        current_mode,
+                    self._with_edit(
+                        self._segment(
+                            current_mode,
+                            current,
+                            visible_to_members_only=current_member_only,
+                        ),
                         current,
-                        visible_to_members_only=current_member_only,
                     )
                 )
                 # The boundary coordinate belongs to both adjacent segments.
@@ -1479,13 +1496,77 @@ class GpsTrackingService:
             current.append(current_anchor)
 
         segments.append(
-            self._segment(
-                current_mode,
+            self._with_edit(
+                self._segment(
+                    current_mode,
+                    current,
+                    visible_to_members_only=current_member_only,
+                ),
                 current,
-                visible_to_members_only=current_member_only,
             )
         )
         return segments
+
+    _edit_fixes: list[_Anchor] | None = None
+
+    def _with_edit(
+        self,
+        segment: PostTimelineRouteSegmentResponse,
+        anchors: list[_Anchor],
+    ) -> PostTimelineRouteSegmentResponse:
+        """Add the fix range behind a phone-recorded segment, for MANAGE_TRACKING.
+
+        The range runs from the last fix at or before the segment's start to the
+        first fix at or after its end, both in the segment's own recording. A
+        post at either end borrows the nearest fix of that recording beyond it.
+        Without such a fix, the segment's own outermost fix bounds it; a segment
+        with no range left, or one across recordings, has none.
+        """
+        fixes = self._edit_fixes
+        if fixes is None or segment.source != 'MOBILE_GPS':
+            return segment
+        gps = [anchor for anchor in anchors if not anchor.is_post]
+        sessions = {anchor.session_id for anchor in gps}
+        if len(sessions) != 1 or any(anchor.source != 'MOBILE_GPS' for anchor in gps):
+            return segment
+        (session_id,) = sessions
+
+        def nearest(post: _Anchor, *, before: bool) -> _Anchor | None:
+            candidates = [
+                fix
+                for fix in fixes
+                if fix.session_id == session_id
+                and (fix.sort_key < post.sort_key if before else fix.sort_key > post.sort_key)
+            ]
+            if not candidates:
+                return None
+            return candidates[-1] if before else candidates[0]
+
+        # Without a fix beyond a post, the segment's own outermost fix bounds
+        # the range: the line between it and the post is not editable then.
+        first = (
+            anchors[0]
+            if not anchors[0].is_post
+            else nearest(anchors[0], before=True) or (gps[0] if gps else None)
+        )
+        last = (
+            anchors[-1]
+            if not anchors[-1].is_post
+            else nearest(anchors[-1], before=False) or (gps[-1] if gps else None)
+        )
+        if first is None or last is None or first.sample_id == last.sample_id:
+            return segment
+        return segment.model_copy(
+            update={
+                'edit': PostTimelineRouteSegmentEdit(
+                    session_id=session_id,
+                    after_sample_id=first.sample_id,
+                    to_sample_id=last.sample_id,
+                )
+            }
+        )
+
+
 
     @staticmethod
     def _edge_mode(source: _Anchor, destination: _Anchor) -> TravelMode:

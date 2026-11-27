@@ -199,11 +199,25 @@ class PostCommentDeleteResponse(BaseModel):
     social: PostSocialSummaryResponse
 
 
+class PostTimelineRouteSegmentEdit(BaseModel):
+    """The GPS fixes a member changes when correcting a segment's mode."""
+
+    session_id: uuid.UUID
+    # Last GPS fix at or before the segment's start: its own mode belongs to
+    # the hop before it, so a correction starts after it.
+    after_sample_id: uuid.UUID
+    # First GPS fix at or after the segment's end.
+    to_sample_id: uuid.UUID
+
+
 class PostTimelineRouteSegmentResponse(BaseModel):
     travel_mode: TravelMode
     geometry: GeoJsonLineString
     visible_to_members_only: bool = False
     source: Literal['MOBILE_GPS', 'FLIGHT_ESTIMATE', 'FLIGHT_TRACK', 'POST_CONNECTOR'] = 'POST_CONNECTOR'
+    # Only for MOBILE_GPS segments, and only for callers with MANAGE_TRACKING.
+    # Share-link readers and members without it always get null.
+    edit: PostTimelineRouteSegmentEdit | None = None
 
 
 class PostTimelineRouteResponse(BaseModel):
