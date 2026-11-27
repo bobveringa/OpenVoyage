@@ -15,6 +15,7 @@ import { PlanningSessionContext } from './planning-session'
 import { airportTransferLabel, getAirportTransfers, type AirportTransfer } from './airport-transfers'
 import { flightFocusCoordinates } from './flight-map-focus'
 import { stayTypeIconHtml, type StayType } from './stay-types'
+import { buildModeRuns, modeBadgeHtml, placeModeBadges } from './trip-map-mode-badges'
 import { sameMarkerPoint } from './stop-marker-utils'
 
 import {
@@ -374,6 +375,7 @@ export function TripLeafletMap({
   const trackingGeometryRef = useRef(trackingGeometry)
   const gpsPostCandidatesRef = useRef(gpsPostCandidates)
   const routeEndpointLayerRef = useRef<RepeatedWorldLayer | null>(null)
+  const modeBadgeLayerRef = useRef<RepeatedWorldLayer | null>(null)
   const fittedViewRef = useRef<string | null>(null)
   const postMarkerKey = JSON.stringify(travelPosts.map(post => [post.id, post.coordinates, createPostBubbleHtml(post, false)]))
   const routeKey = createRouteKey(
@@ -462,6 +464,7 @@ export function TripLeafletMap({
     postMarkerLayerRef.current = new RepeatedWorldLayer(map)
     gpsPostCandidateLayerRef.current = new RepeatedWorldLayer(map)
     routeEndpointLayerRef.current = new RepeatedWorldLayer(map)
+    modeBadgeLayerRef.current = new RepeatedWorldLayer(map)
 
     const resizeObserver = new ResizeObserver(() => map.invalidateSize({ animate: false }))
     resizeObserver.observe(container)
@@ -479,6 +482,7 @@ export function TripLeafletMap({
       draftMarkerRef.current = null
       mapRef.current = null
       routeEndpointLayerRef.current = null
+      modeBadgeLayerRef.current = null
       postMarkerLayerRef.current = null
       gpsPostCandidateLayerRef.current = null
       routeLayerRef.current = null
@@ -613,6 +617,19 @@ export function TripLeafletMap({
 
     return () => window.cancelAnimationFrame(animationFrameId)
   }, [fitMode, isTripOngoing, mobilePickerStopId, routeKey, routeMode, themeMode, themePalette, onAirportTransferSelect])
+
+  useEffect(() => {
+    const map = mapRef.current
+    const badgeLayer = modeBadgeLayerRef.current
+    if (!map || !badgeLayer) return
+    const renderBadges = () => badgeLayer.render((layer, offset) => {
+      if (routeMode !== 'travel-timeline') return
+      renderModeBadgeLayer(map, layer, travelPostsRef.current, trackingGeometryRef.current.openingRoute, offset)
+    })
+    renderBadges()
+    map.on('zoomend', renderBadges)
+    return () => { map.off('zoomend', renderBadges) }
+  }, [routeKey, routeMode, showZoomControls, mobilePickerStopId])
 
   const stopPinKey = JSON.stringify(stops.map((stop) => [stop.id, stop.title, stop.notes, ...getStopCoordinates(stop)]))
   const stayPinKey = JSON.stringify(stayPins)
@@ -1032,6 +1049,37 @@ function renderRouteEndpointMarker(
     }),
     zIndexOffset: 1500,
   }).addTo(layer)
+}
+
+/** One transport-mode badge per run of GPS route, placed for the current zoom. */
+function renderModeBadgeLayer(
+  map: L.Map,
+  layer: L.LayerGroup,
+  travelPosts: readonly TravelPost[],
+  openingRoute: TravelPostRoute | null,
+  longitudeOffset: number,
+) {
+  const segments = [
+    ...toPostRouteSegments(openingRoute),
+    ...getBackendTravelPostRouteSegments(getTravelPostsInRouteOrder(travelPosts)),
+  ].map((segment) => ({ ...segment, coordinates: shiftWorldRoute(segment.coordinates, 0) }))
+  const zoom = map.getZoom()
+  const project = (coordinate: readonly [number, number, number?]) => map.project(L.latLng(coordinate[0], coordinate[1]), zoom)
+  const obstacles = travelPosts.flatMap((post) => [-360, 0, 360].map((shift) =>
+    project(shiftWorldCoordinate(post.coordinates, shift))))
+  for (const badge of placeModeBadges(buildModeRuns(segments), project, obstacles)) {
+    L.marker(shiftWorldCoordinate([badge.coordinate[0], badge.coordinate[1]], longitudeOffset), {
+      icon: L.divIcon({
+        className: 'trip-map-div-icon trip-map-mode-badge-icon',
+        html: modeBadgeHtml(badge.run),
+        iconAnchor: [12, 12],
+        iconSize: [24, 24],
+      }),
+      interactive: false,
+      keyboard: false,
+      zIndexOffset: 200,
+    }).addTo(layer)
+  }
 }
 
 function getTravelTimelineRouteEndpoint(

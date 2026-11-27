@@ -40,7 +40,7 @@ const connection: Connection = {
 const post: TravelPost = {
   id: 'hawaii-post', title: 'Hawaii post', coordinates: [25, -150], bubbleMediaId: null, excerpt: '', isDraft: false,
   location: 'Hawaii', locationName: 'Hawaii', media: [], occurredAt: timestamp, publishedAt: timestamp, revision: 1,
-  routeAfter: { durationSeconds: null, segments: [{ coordinates: [[25, -150], [35, -140]], travelMode: 'WALK', visibleToMembersOnly: true }] }, time: formatPostTime(timestamp, 'Pacific/Honolulu'),
+  routeAfter: { durationSeconds: null, segments: [{ coordinates: [[25, -150], [40, -132]], travelMode: 'WALK', visibleToMembersOnly: true }] }, time: formatPostTime(timestamp, 'Pacific/Honolulu'),
   author: { id: 'owner', displayName: 'Owner', initials: 'O', profilePicture: null },
   social: { canInteract: false, canLike: false, commentCount: 0, likeCount: 0, viewerHasLiked: false },
 }
