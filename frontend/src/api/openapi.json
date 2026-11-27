@@ -5858,6 +5858,23 @@
             ],
             "title": "Accuracy Meters"
           },
+          "activity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "STILL",
+                  "FOOT",
+                  "BIKE",
+                  "VEHICLE"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activity"
+          },
           "altitude_meters": {
             "anyOf": [
               {
@@ -5996,6 +6013,14 @@
           },
           "travel_mode": {
             "$ref": "#/components/schemas/TravelMode"
+          },
+          "travel_mode_source": {
+            "enum": [
+              "AUTO",
+              "USER"
+            ],
+            "title": "Travel Mode Source",
+            "type": "string"
           }
         },
         "required": [
@@ -6007,7 +6032,8 @@
           "speed_mps",
           "heading_degrees",
           "altitude_meters",
-          "travel_mode"
+          "travel_mode",
+          "travel_mode_source"
         ],
         "title": "TrackSampleResponse",
         "type": "object"

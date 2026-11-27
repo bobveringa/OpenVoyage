@@ -47,7 +47,7 @@ const post: TravelPost = {
 const candidate = { latitude: 12, longitude: -166, recorded_at: timestamp } as GpsPostCandidate
 const samples: TrackSample[] = [0, 1].map((index) => ({
   id: 'point-' + index, recorded_at: timestamp, latitude: 21.3099 + index * 0.005, longitude: -157.8581 + index * 0.005,
-  travel_mode: 'WALK', accuracy_meters: 5, altitude_meters: null, speed_mps: null, heading_degrees: null,
+  travel_mode: 'WALK', travel_mode_source: 'USER', accuracy_meters: 5, altitude_meters: null, speed_mps: null, heading_degrees: null,
 }))
 
 export function Preview() {

@@ -84,6 +84,8 @@ class TrackSampleRequest(BaseModel):
     heading_degrees: float | None = Field(default=None, ge=0, le=360)
     altitude_meters: float | None = None
     travel_mode: TravelMode = TravelMode.UNKNOWN
+    # Write-only: never part of any response, export or log.
+    activity: Literal['STILL', 'FOOT', 'BIKE', 'VEHICLE'] | None = None
 
     @field_validator('altitude_meters')
     @classmethod
@@ -135,6 +137,7 @@ class TrackSampleResponse(BaseModel):
     heading_degrees: float | None
     altitude_meters: float | None
     travel_mode: TravelMode
+    travel_mode_source: Literal['AUTO', 'USER']
 
     @classmethod
     def from_model(cls, sample: GpsTrackSample) -> Self:
@@ -148,6 +151,7 @@ class TrackSampleResponse(BaseModel):
             heading_degrees=sample.heading_degrees,
             altitude_meters=sample.altitude_meters,
             travel_mode=TravelMode(sample.travel_mode),
+            travel_mode_source=sample.travel_mode_source,
         )
 
 

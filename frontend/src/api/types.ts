@@ -3713,6 +3713,8 @@ export interface components {
         TrackSampleRequest: {
             /** Accuracy Meters */
             accuracy_meters?: number | null;
+            /** Activity */
+            activity?: ("STILL" | "FOOT" | "BIKE" | "VEHICLE") | null;
             /** Altitude Meters */
             altitude_meters?: number | null;
             /** Heading Degrees */
@@ -3761,6 +3763,11 @@ export interface components {
             /** Speed Mps */
             speed_mps: number | null;
             travel_mode: components["schemas"]["TravelMode"];
+            /**
+             * Travel Mode Source
+             * @enum {string}
+             */
+            travel_mode_source: "AUTO" | "USER";
         };
         /** TrackSessionPointReplacement */
         TrackSessionPointReplacement: {

@@ -688,6 +688,12 @@ class GpsTrackingService:
                     heading_degrees=sample.heading_degrees,
                     altitude_meters=sample.altitude_meters,
                     travel_mode=sample.travel_mode,
+                    # Only old app installs with the recorder's mode picker
+                    # send a mode; that was a person's choice.
+                    travel_mode_source=(
+                        'AUTO' if sample.travel_mode == TravelMode.UNKNOWN else 'USER'
+                    ),
+                    activity=sample.activity,
                 )
             )
             accepted += 1
