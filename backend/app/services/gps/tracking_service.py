@@ -5,6 +5,7 @@ import binascii
 import json
 import logging
 import uuid
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -41,6 +42,7 @@ from services.gps.derived_track import (
     derive_session_track,
 )
 from services.gps.geometry import simplify_line_indices
+from services.gps.mode_inference import MAX_HOP_S, ModePoint, infer_travel_modes
 from services.gps.privacy_zone_service import GpsPrivacyZoneService
 from services.trip_access import get_membership, get_trip_read_access, lock_trip
 from services.trip_authorization import TripPermission, role_has_permission
@@ -872,6 +874,8 @@ class GpsTrackingService:
                 GpsTrackSample.accuracy_meters,
                 GpsTrackSample.speed_mps,
                 GpsTrackSample.travel_mode,
+                GpsTrackSample.travel_mode_source,
+                GpsTrackSample.activity,
                 GpsTrackSample.is_long_stay,
                 GpsTrackSample.is_post_candidate,
                 GpsTrackSample.is_display_retained,
@@ -885,6 +889,36 @@ class GpsTrackingService:
         if not rows:
             return
 
+        is_closed = session.ended_at is not None
+        # Detection writes only AUTO samples, grouped by mode like the flag
+        # writes below, so a batch that changes nothing writes nothing.
+        detected = infer_travel_modes(
+            [
+                ModePoint(
+                    id=row.id,
+                    recorded_at=row.recorded_at,
+                    latitude=row.latitude,
+                    longitude=row.longitude,
+                    accuracy_meters=row.accuracy_meters,
+                    speed_mps=row.speed_mps,
+                    activity=row.activity,
+                    travel_mode=row.travel_mode,
+                    travel_mode_source=row.travel_mode_source,
+                )
+                for row in rows
+            ],
+            is_closed=is_closed,
+        )
+        by_mode: dict[TravelMode, list[uuid.UUID]] = {}
+        for sample_id, mode in detected.items():
+            by_mode.setdefault(mode, []).append(sample_id)
+        for mode, sample_ids in by_mode.items():
+            self.db.execute(
+                update(GpsTrackSample)
+                .where(GpsTrackSample.id.in_(sample_ids))
+                .values(travel_mode=mode, updated_at=utcnow())
+            )
+
         derived = derive_session_track(
             [
                 SessionTrackPoint(
@@ -894,11 +928,12 @@ class GpsTrackingService:
                     longitude=row.longitude,
                     accuracy_meters=row.accuracy_meters,
                     speed_mps=row.speed_mps,
-                    travel_mode=row.travel_mode,
+                    # The new modes, so display simplification splits on them.
+                    travel_mode=detected.get(row.id, row.travel_mode),
                 )
                 for row in rows
             ],
-            is_closed=session.ended_at is not None,
+            is_closed=is_closed,
         )
 
         # Group by the flag triple actually wanted, so a batch that changes
@@ -1163,16 +1198,17 @@ class GpsTrackingService:
         gps_anchors = self._load_gps_anchors(trip_id)
 
         gps_anchors, flight_intervals, _ = self._flight_anchors(trip_id, gps_anchors)
-        # Segment edit ranges point at fixes already loaded here.
-        self._edit_fixes = (
-            [
-                anchor
-                for anchor in gps_anchors
-                if anchor.source == 'MOBILE_GPS' and anchor.sample_id is not None
-            ]
-            if can_manage_tracking
-            else None
-        )
+        # Edge modes next to posts and segment edit ranges both look up the
+        # nearest phone fix of one recording among the fixes loaded here.
+        self._fixes_by_session = {}
+        for anchor in gps_anchors:
+            if anchor.source == 'MOBILE_GPS' and anchor.sample_id is not None:
+                self._fixes_by_session.setdefault(anchor.session_id, []).append(anchor)
+        self._fix_keys_by_session = {
+            session_id: [fix.sort_key for fix in fixes]
+            for session_id, fixes in self._fixes_by_session.items()
+        }
+        self._show_edit_ranges = can_manage_tracking
         open_session_ids = set(
             self.db.scalars(
                 select(GpsTrackingSession.id).where(
@@ -1507,7 +1543,21 @@ class GpsTrackingService:
         )
         return segments
 
-    _edit_fixes: list[_Anchor] | None = None
+    _fixes_by_session: dict[uuid.UUID | None, list[_Anchor]] = {}  # noqa: RUF012
+    _fix_keys_by_session: dict[uuid.UUID | None, list[tuple]] = {}  # noqa: RUF012
+    _show_edit_ranges: bool = False
+
+    def _nearest_fix(
+        self, post: _Anchor, session_id: uuid.UUID | None, *, before: bool
+    ) -> _Anchor | None:
+        """The recording's phone fix just before or just after a post."""
+        fixes = self._fixes_by_session.get(session_id, [])
+        keys = self._fix_keys_by_session.get(session_id, [])
+        if before:
+            position = bisect_left(keys, post.sort_key)
+            return fixes[position - 1] if position > 0 else None
+        position = bisect_right(keys, post.sort_key)
+        return fixes[position] if position < len(fixes) else None
 
     def _with_edit(
         self,
@@ -1522,8 +1572,7 @@ class GpsTrackingService:
         Without such a fix, the segment's own outermost fix bounds it; a segment
         with no range left, or one across recordings, has none.
         """
-        fixes = self._edit_fixes
-        if fixes is None or segment.source != 'MOBILE_GPS':
+        if not self._show_edit_ranges or segment.source != 'MOBILE_GPS':
             return segment
         gps = [anchor for anchor in anchors if not anchor.is_post]
         sessions = {anchor.session_id for anchor in gps}
@@ -1532,15 +1581,7 @@ class GpsTrackingService:
         (session_id,) = sessions
 
         def nearest(post: _Anchor, *, before: bool) -> _Anchor | None:
-            candidates = [
-                fix
-                for fix in fixes
-                if fix.session_id == session_id
-                and (fix.sort_key < post.sort_key if before else fix.sort_key > post.sort_key)
-            ]
-            if not candidates:
-                return None
-            return candidates[-1] if before else candidates[0]
+            return self._nearest_fix(post, session_id, before=before)
 
         # Without a fix beyond a post, the segment's own outermost fix bounds
         # the range: the line between it and the post is not editable then.
@@ -1568,14 +1609,31 @@ class GpsTrackingService:
 
 
 
-    @staticmethod
-    def _edge_mode(source: _Anchor, destination: _Anchor) -> TravelMode:
+    def _edge_mode(self, source: _Anchor, destination: _Anchor) -> TravelMode:
+        if (
+            destination.source in ('FLIGHT_ESTIMATE', 'FLIGHT_TRACK')
+            and source.session_id != destination.session_id
+        ):
+            # The straight jump into a flight is not the flight: only the
+            # flight's own line gets its plane badge.
+            return TravelMode.UNKNOWN
         if not destination.is_post:
             return destination.travel_mode or TravelMode.UNKNOWN
-        if not source.is_post:
-            # A post carries no mode of its own, so the final approach borrows
-            # the previous leg's. This is the one edge whose mode is not taken
-            # from its destination.
+        if source.is_post:
+            return TravelMode.UNKNOWN
+        if source.source != 'MOBILE_GPS':
+            # A flight carries its own mode up to a post on its arc.
+            return source.travel_mode or TravelMode.UNKNOWN
+        # A post carries no mode of its own. Both lines next to it take the
+        # mode of the next fix of the same recording, so a post inside a gap
+        # (a photo at the arrival airport) doesn't give the flight line the
+        # walk's badge: after a gap that fix ends an unresolved hop.
+        following = self._nearest_fix(destination, source.session_id, before=False)
+        if following is not None:
+            return following.travel_mode or TravelMode.UNKNOWN
+        # The last post of a recording: the previous fix's mode, if the post
+        # is close enough in time for that to still describe the approach.
+        if (destination.recorded_at - source.recorded_at).total_seconds() <= MAX_HOP_S:
             return source.travel_mode or TravelMode.UNKNOWN
         return TravelMode.UNKNOWN
 

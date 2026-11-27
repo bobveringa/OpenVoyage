@@ -510,9 +510,10 @@ def test_gps_points_become_anchors_and_split_by_mode(
     segments = body['entries'][0]['route_after']['segments']
 
     # post A -> p0 -> p1 use p1's mode chain; the change happens at p1, whose
-    # coordinate is shared by both adjacent segments.
-    assert _modes(segments) == ['WALK', 'TRAIN']
-    walk, train = _coordinates(segments)
+    # coordinate is shared by both adjacent segments. Post B is long after the
+    # last fix, so the line into it says nothing about how it was travelled.
+    assert _modes(segments) == ['WALK', 'TRAIN', 'UNKNOWN']
+    walk, train, _ = _coordinates(segments)
     assert walk[-1] == train[0]
     # Every coordinate is a real post or GPS coordinate.
     assert [52.00, 5.00] not in walk  # stored as (lon, lat)
@@ -608,7 +609,7 @@ def test_opening_route_reaches_the_first_post_for_every_reader(
         user=owner,
         place=place,
         title='First',
-        occurred_at=START + timedelta(hours=1),
+        occurred_at=START + timedelta(minutes=30),
     )
 
     anonymous = _timeline(client, api_prefix, trip.id)
@@ -1098,7 +1099,7 @@ def test_session_boundaries_are_not_map_anchors(
         user=owner,
         place=place,
         title='B',
-        occurred_at=START + timedelta(hours=4),
+        occurred_at=START + timedelta(hours=2, minutes=20),
     )
 
     first = uuid.uuid4()
@@ -1379,7 +1380,7 @@ def test_members_can_edit_modes_and_the_timeline_follows(
         trip_id=trip.id,
         user=owner,
         session_id=session_id,
-        points=[(3_600, 52.0, 5.0, 'UNKNOWN')],
+        points=[(6_600, 52.0, 5.0, 'UNKNOWN')],
     )
 
     stored = client.get(
