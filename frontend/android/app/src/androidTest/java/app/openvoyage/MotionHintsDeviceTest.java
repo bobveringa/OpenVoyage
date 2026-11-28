@@ -118,10 +118,26 @@ public class MotionHintsDeviceTest {
 
     @Test
     public void withoutPlayServicesOrPermissionSamplesHaveNoActivity() throws Exception {
-        // The test app holds no ACTIVITY_RECOGNITION grant, and the AOSP
-        // emulator has no Play Services: either way hints are unavailable.
-        assertFalse(MotionHints.isAvailable(context));
-        MotionHints.start(context);
+        // Without Play Services (AOSP) or without the grant, starting hints
+        // leaves them off. With both, this device can't show that case.
+        if (!MotionHints.isAvailable(context)) {
+            MotionHints.start(context);
+            assertFalse(context.getSharedPreferences("openvoyage-motion-hints", Context.MODE_PRIVATE)
+                    .getBoolean("active", true));
+        }
+        assertNoActivityWhileHintsAreOff();
+    }
+
+    @Test
+    public void samplesHaveNoActivityWhileHintsAreOff() throws Exception {
+        // Hints off (the setting, a failed request, or no Play Services): even
+        // known transitions never reach a sample.
+        context.getSharedPreferences("openvoyage-motion-hints", Context.MODE_PRIVATE)
+                .edit().putBoolean("active", false).commit();
+        assertNoActivityWhileHintsAreOff();
+    }
+
+    private void assertNoActivityWhileHintsAreOff() throws Exception {
         String id = begin();
         long now = SystemClock.elapsedRealtime();
         MotionHints.record(context, Arrays.asList(new ActivityTransitionEvent(
