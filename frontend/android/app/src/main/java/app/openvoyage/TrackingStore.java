@@ -352,17 +352,37 @@ final class TrackingStore extends SQLiteOpenHelper {
     synchronized void evict(long age) {
         SQLiteDatabase db = getWritableDatabase();
         // Known elapsed age is a safe lower bound even while reboot downtime is uncertain.
-        int dropped =
-                db.delete("samples", "age<?", new String[] {String.valueOf(age - 7L * 86400000)});
+        String[] old = {String.valueOf(age - 7L * 86400000)};
+        java.util.Map<String, Long> dropped = new java.util.HashMap<>();
+        tally(db, "SELECT session,COUNT(*) FROM samples WHERE age<? GROUP BY session", old, dropped);
+        db.delete("samples", "age<?", old);
         long excess = Math.max(0, count(null) - 10000);
         if (excess > 0) {
+            tally(
+                    db,
+                    "SELECT session,COUNT(*) FROM (SELECT session FROM samples ORDER BY seq"
+                            + " LIMIT ?) GROUP BY session",
+                    new String[] {String.valueOf(excess)},
+                    dropped);
             db.execSQL(
                     "DELETE FROM samples WHERE seq IN (SELECT seq FROM samples ORDER BY seq LIMIT"
                             + " ?)",
                     new Object[] {excess});
-            dropped += excess;
         }
-        if (dropped > 0) setMeta("dropped", Long.parseLong(meta("dropped", "0")) + dropped);
+        // Counted per recording, so the count leaves with its recording.
+        for (java.util.Map.Entry<String, Long> entry : dropped.entrySet()) {
+            JSONObject s = session(entry.getKey());
+            if (s == null) continue;
+            put(s, "dropped", s.optLong("dropped") + entry.getValue());
+            save(s);
+        }
+    }
+
+    private static void tally(
+            SQLiteDatabase db, String query, String[] args, java.util.Map<String, Long> counts) {
+        try (Cursor c = db.rawQuery(query, args)) {
+            while (c.moveToNext()) counts.merge(c.getString(0), c.getLong(1), Long::sum);
+        }
     }
 
     synchronized int count(String id) {
@@ -551,7 +571,7 @@ final class TrackingStore extends SQLiteOpenHelper {
             JSONObject s = rows.optJSONObject(i);
             put(s, "syncing", TrackingSync.isSyncing(s.optString("sessionId")));
             put(s, "pending", count(s.optString("sessionId")));
-            put(s, "dropped", Long.parseLong(meta("dropped", "0")));
+            put(s, "dropped", s.optLong("dropped"));
             put(s, "totalPending", count(null));
             put(s, "ageUncertain", Boolean.parseBoolean(meta("ageUncertain", "false")));
             JSONObject token = null;

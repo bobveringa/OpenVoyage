@@ -40,7 +40,7 @@ export type TrackingContextValue = {
   syncNow?: () => Promise<void>
   // Native: removes a recording that can no longer sync (deleted on the
   // server, for one) from this device, with any points it still holds.
-  dismissRecording?: () => Promise<void>
+  deleteFromDevice?: () => Promise<void>
   wifiOnlyUpload?: boolean
   totalQueuedCount?: number
   retentionWarning?: string | null

@@ -6,7 +6,7 @@ import {
   Navigation,
   Radio,
   Square,
-  X,
+  Trash2,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
@@ -27,7 +27,7 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
   const { activeSession } = tracking
   const [now, setNow] = useState(Date.now)
   const [requestingSync, setRequestingSync] = useState(false)
-  const [confirmDismiss, setConfirmDismiss] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const isSyncing = Boolean(activeSession?.endedAt) || tracking.status === 'syncing'
   const startup = tracking.startupFeedback
   const locationFoundAt = startup?.locationFoundAt ?? null
@@ -57,9 +57,9 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
   const upload = tracking.uploaderSnapshot?.status
   // A recording that can no longer sync, e.g. deleted on the server.
   const terminated = upload === 'terminated'
-  const dismiss = () => {
-    setConfirmDismiss(false)
-    void tracking.dismissRecording?.()
+  const deleteFromDevice = () => {
+    setConfirmDelete(false)
+    void tracking.deleteFromDevice?.()
   }
   const syncMessage = tracking.syncMessage ?? (
     upload === 'paused-wifi-required'
@@ -181,14 +181,14 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
                 Last synced {formatDateTime(new Date(tracking.uploaderSnapshot.lastSyncAt), { dateStyle: 'short', timeStyle: 'short' })}
               </p>
             ) : null}
-            {terminated && tracking.dismissRecording ? (
+            {terminated && tracking.deleteFromDevice ? (
               <Button
                 className="mt-2"
                 variant="outline"
-                onClick={() => (queued > 0 ? setConfirmDismiss(true) : dismiss())}
+                onClick={() => (queued > 0 ? setConfirmDelete(true) : deleteFromDevice())}
               >
-                <X className="size-4" aria-hidden="true" />
-                Dismiss
+                <Trash2 className="size-4" aria-hidden="true" />
+                Delete from phone
               </Button>
             ) : tracking.syncNow && (
               <div className="mt-2 space-y-1">
@@ -227,15 +227,15 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
             {tracking.status === 'stopping' ? 'Stopping…' : 'Stop tracking'}
           </Button>
         )}
-        {confirmDismiss && (
+        {confirmDelete && (
           <TrackingConfirmation
-            title="Remove this recording from this phone?"
-            description={`${queued} point${queued === 1 ? '' : 's'} that couldn't be uploaded will be deleted.`}
-            confirmLabel="Remove"
+            title="Delete this recording from this phone?"
+            description={`${queued} point${queued === 1 ? '' : 's'} that couldn't be uploaded will be deleted too.`}
+            confirmLabel="Delete"
             cancelLabel="Keep"
             destructive
-            onCancel={() => setConfirmDismiss(false)}
-            onConfirm={dismiss}
+            onCancel={() => setConfirmDelete(false)}
+            onConfirm={deleteFromDevice}
           />
         )}
       </div>

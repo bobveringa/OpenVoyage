@@ -415,7 +415,7 @@ public class TrackingUploadDeviceTest {
         assertEquals(requests, server.requests.size());
         JSONObject next = begin();
         assertFalse(store.predecessorPending(next));
-        // Dismissing it removes the recording and its points; a live one stays.
+        // Deleting it from the phone removes its points too; a live one stays.
         assertFalse(store.forget(next.getString("sessionId")));
         assertTrue(store.forget(id));
         assertNull(store.session(id));
@@ -527,7 +527,9 @@ public class TrackingUploadDeviceTest {
         store.evict(store.ageNow());
         assertEquals(9999, store.count(b));
         assertEquals("false", store.meta("ageUncertain", ""));
-        assertEquals("2", store.meta("dropped", ""));
+        // Each recording counts its own dropped points.
+        assertEquals(1, store.session(a).optLong("dropped"));
+        assertEquals(1, store.session(b).optLong("dropped"));
     }
 
     @Test

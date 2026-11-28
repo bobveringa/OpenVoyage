@@ -294,7 +294,7 @@ export function NativeTrackingProvider({ children }: { children: ReactNode }) {
       setError(getErrorMessage(e))
     }
   }, [selected, reconcile])
-  const dismissRecording = useCallback(async () => {
+  const deleteFromDevice = useCallback(async () => {
     if (!selected?.terminal) return
     try {
       setSessions(await nativeRecording('forget', { sessionId: selected.sessionId }))
@@ -313,7 +313,7 @@ export function NativeTrackingProvider({ children }: { children: ReactNode }) {
   const value: TrackingContextValue = {
     canStartRecording: !starting && !capturing,
     syncNow,
-    dismissRecording: selected?.terminal ? dismissRecording : undefined,
+    deleteFromDevice: selected?.terminal ? deleteFromDevice : undefined,
     wifiOnlyUpload: selected?.wifiOnlyUpload ?? false,
     syncMessage:
       selected?.reason ??
