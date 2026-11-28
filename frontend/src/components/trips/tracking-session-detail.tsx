@@ -11,6 +11,7 @@ import {
 } from '@/api/client'
 import { formatDateTime, useClockFormat } from '@/lib/date-time'
 import { Button } from '@/components/ui/button'
+import { useCloseOnBack } from '@/hooks/use-close-on-back'
 import { TrackingTransportTool, type ModeRange } from './tracking-transport-tool'
 import { insertionArea, moveAreaRadius } from '@/tracking/edit-geometry'
 import { TrackingSessionMap } from './tracking-session-map'
@@ -172,6 +173,16 @@ export function TrackingSessionDetail({
     if (dirty) setConfirmLeave(true)
     else onBack()
   }
+  // Back (Android's included) leaves the editor for the recordings list, and
+  // asks first about unsaved points; back on that question keeps editing.
+  useCloseOnBack(true, () => {
+    if (busy) return false
+    if (confirmLeave || dirty) {
+      setConfirmLeave(!confirmLeave)
+      return false
+    }
+    onBack()
+  })
   useEffect(() => {
     const unload = (event: BeforeUnloadEvent) => {
       if (dirty) event.preventDefault()

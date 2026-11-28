@@ -408,6 +408,32 @@ test('Transport tool waits for unsaved point changes', async ({ page }) => {
   expect(requests).toHaveLength(0)
 })
 
+test('back leaves the editor for the list, asking first about unsaved points', async ({ page }) => {
+  // Android's back is the browser's.
+  await openEditor(page)
+  const editor = page.getByRole('dialog', { name: 'Recording details' })
+  const discard = page.getByRole('alertdialog', { name: 'Discard point changes?' })
+  await page.getByRole('button', { name: 'Delete point', exact: true }).click()
+  await page.evaluate(() => history.back())
+  await expect(discard).toBeVisible()
+  await expect(editor).toBeVisible()
+  // Back on the question keeps editing, the change still there.
+  await page.evaluate(() => history.back())
+  await expect(discard).toHaveCount(0)
+  await expect(editor).toContainText('Unsaved changes')
+  await page.evaluate(() => history.back())
+  await discard.getByRole('button', { name: 'Discard changes', exact: true }).click()
+  await expect(editor).toHaveCount(0)
+  await expect(page.getByRole('button').filter({ hasText: '5 points' })).toBeVisible()
+
+  // Without changes, back goes straight to the list.
+  await page.getByRole('button').filter({ hasText: '5 points' }).click()
+  await expect(editor).toBeVisible()
+  await page.evaluate(() => history.back())
+  await expect(editor).toHaveCount(0)
+  await expect(page.getByRole('button').filter({ hasText: '5 points' })).toBeVisible()
+})
+
 test('a finished flight recording has no Transport tool', async ({ page }) => {
   await openEditor(page, { source: 'FLIGHT_TRACK' })
   await expect(page.getByRole('button', { name: 'Edit point', exact: true })).toHaveCount(0)

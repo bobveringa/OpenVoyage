@@ -18,6 +18,7 @@ import { stayTypeIconHtml, type StayType } from './stay-types'
 import { buildModeRuns, modeBadgeHtml, placeModeBadges, type ModeBadgeEdit, type ModeBadgeRun } from './trip-map-mode-badges'
 import { TravelModeEditContext } from './travel-mode-edit-context'
 import { TravelModePicker } from '@/components/trips/travel-mode-picker'
+import { useCloseOnBack } from '@/hooks/use-close-on-back'
 import { sameMarkerPoint } from './stop-marker-utils'
 
 import {
@@ -678,6 +679,8 @@ export function TripLeafletMap({
 
   // The stretch the picker changes, drawn over the route while it is open.
   const highlightedRun = modeEditor?.run ?? null
+  // Back (Android's included) closes the picker, not the trip.
+  const closeModeEditorThen = useCloseOnBack(modeEditor !== null && modeEditing !== null, () => setModeEditor(null))
 
   // On a narrow map the picker is a sheet along the bottom: move the map so
   // the whole stretch shows above it.
@@ -995,8 +998,7 @@ export function TripLeafletMap({
             className={modeSheet ? 'min-h-11 w-full' : 'h-auto p-0 text-xs font-medium text-primary underline-offset-2 hover:bg-transparent hover:underline'}
             onClick={() => {
               const edit = modeEditor.run.edit
-              setModeEditor(null)
-              if (edit) modeEditingRef.current?.openRecording(edit)
+              closeModeEditorThen(() => { if (edit) modeEditingRef.current?.openRecording(edit) })
             }}
             type="button"
             variant={modeSheet ? 'outline' : 'ghost'}

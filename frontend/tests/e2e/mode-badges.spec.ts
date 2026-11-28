@@ -66,6 +66,32 @@ test('a member corrects a stretch from its badge', async ({ page }) => {
   await expect(page.locator('path.trip-map-mode-highlight')).toHaveCount(0)
 })
 
+test('back closes the picker and stays on the page', async ({ page }) => {
+  // Android's back is the browser's: it must not leave the trip.
+  await page.goto('/tests/e2e/fixtures/mode-badges.html?editable')
+  const url = page.url()
+  const dialog = page.getByRole('dialog', { name: 'Change transport' })
+  await page.locator('.trip-map-mode-badge[data-travel-mode="CAR"]').click()
+  await expect(dialog).toBeVisible()
+  await page.evaluate(() => history.back())
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('path.trip-map-mode-highlight')).toHaveCount(0)
+  expect(page.url()).toBe(url)
+
+  // Closed another way, the picker leaves no entry for back to step through.
+  await page.locator('.trip-map-mode-badge[data-travel-mode="CAR"]').click()
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => history.state?.openVoyageOverlayId ?? null)).toBeNull()
+
+  // Opening the editor drops the picker's entry first.
+  await page.locator('.trip-map-mode-badge[data-travel-mode="CAR"]').click()
+  await dialog.getByRole('button', { name: 'Open this stretch in the editor' }).click()
+  await expect(page.getByTestId('opened')).not.toBeEmpty()
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => history.state?.openVoyageOverlayId ?? null)).toBeNull()
+})
+
 test('a refused correction keeps the old icon and says why', async ({ page }) => {
   await page.goto('/tests/e2e/fixtures/mode-badges.html?editable&fail')
   await page.locator('.trip-map-mode-badge[data-travel-mode="WALK"]').click()
