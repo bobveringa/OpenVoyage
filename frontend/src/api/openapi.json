@@ -5960,10 +5960,6 @@
               }
             ],
             "title": "Speed Mps"
-          },
-          "travel_mode": {
-            "$ref": "#/components/schemas/TravelMode",
-            "default": "UNKNOWN"
           }
         },
         "required": [

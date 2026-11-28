@@ -8,7 +8,6 @@ export type NativeRecording = {
   apiBaseUrl: string
   startedAt: string
   endedAt: string | null
-  travelMode: import('@/api/client').TravelMode
   pending: number
   dropped: number
   simulated?: number

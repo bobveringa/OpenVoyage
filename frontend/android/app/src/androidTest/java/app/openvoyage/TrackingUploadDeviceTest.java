@@ -578,7 +578,7 @@ public class TrackingUploadDeviceTest {
     }
 
     @Test
-    public void nativeAcceptancePreservesRescueMockRejectionAndUnknownMode() throws Exception {
+    public void nativeAcceptancePreservesRescueMockRejectionWithoutMode() throws Exception {
         JSONObject session = begin();
         String id = session.getString("sessionId");
         long elapsed = session.getLong("startElapsed");
@@ -588,18 +588,15 @@ public class TrackingUploadDeviceTest {
         poor.setElapsedRealtimeNanos((elapsed + 4000) * 1_000_000L);
         assertTrue(store.accept(poor, "balanced", 1000, 0, false));
         JSONObject saved = store.batch(id).getJSONObject(0);
-        assertEquals("UNKNOWN", saved.getString("travel_mode"));
-        JSONObject updated = store.session(id);
-        TrackingStore.put(updated, "travelMode", "WALK");
-        store.save(updated);
+        // Uploads carry no mode: it is detected on the server or set in the editor.
+        assertFalse(saved.has("travel_mode"));
         Location mock = fix(51.5, elapsed + 5000);
         mock.setMock(true);
         assertFalse(store.accept(mock, "high", 1000, 0, false));
         assertEquals(1, store.session(id).getInt("simulated"));
         assertFalse(store.accept(fix(51.5, elapsed + 3000), "high", 1000, 0, false));
         assertTrue(store.accept(fix(51.50001, elapsed + 6000), "high", 1000, 0, false));
-        // Modes are detected on the server: a mode left on an old session is never stamped.
-        assertEquals("UNKNOWN", store.batch(id).getJSONObject(1).getString("travel_mode"));
+        assertFalse(store.batch(id).getJSONObject(1).has("travel_mode"));
         Location invalid = fix(51.5, elapsed + 7000);
         invalid.setAltitude(Double.NaN);
         assertFalse(store.accept(invalid, "high", 1000, 0, false));

@@ -102,26 +102,56 @@ def _upload(
     session_id,
     points: list[tuple[int, float, float, str]],
 ) -> None:
-    """Upload ``(offset_seconds, latitude, longitude, travel_mode)`` points."""
+    """Upload ``(offset_seconds, latitude, longitude, travel_mode)`` points.
+
+    Uploads carry no mode; a mode other than UNKNOWN is then set as a person
+    would, through the range endpoint.
+    """
+    ids = [uuid.uuid4() for _ in points]
     response = client.post(
         f'{api_prefix}/trips/{trip_id}/tracking/sessions/{session_id}/samples/batch',
         headers=_auth_headers(user),
         json={
             'samples': [
                 {
-                    'id': str(uuid.uuid4()),
+                    'id': str(sample_id),
                     'recorded_at': _iso(START + timedelta(seconds=offset)),
                     'latitude': latitude,
                     'longitude': longitude,
                     'accuracy_meters': None,
-                    'travel_mode': mode,
                 }
-                for offset, latitude, longitude, mode in points
+                for sample_id, (offset, latitude, longitude, _) in zip(ids, points, strict=True)
             ]
         },
     )
     assert response.status_code == 200, response.text
     assert response.json()['accepted_samples'] == len(points)
+    _set_modes(
+        client, api_prefix, trip_id, user, session_id,
+        [(sample_id, point[3]) for sample_id, point in zip(ids, points, strict=True)],
+    )
+
+
+def _set_modes(client, api_prefix, trip_id, user, session_id, ids_and_modes) -> None:
+    """Give samples a USER mode the way a person does, one run at a time."""
+    start = 0
+    while start < len(ids_and_modes):
+        mode = ids_and_modes[start][1]
+        end = start
+        while end + 1 < len(ids_and_modes) and ids_and_modes[end + 1][1] == mode:
+            end += 1
+        if mode != 'UNKNOWN':
+            response = client.patch(
+                f'{api_prefix}/trips/{trip_id}/tracking/sessions/{session_id}/travel-mode',
+                headers=_auth_headers(user),
+                json={
+                    'from_sample_id': str(ids_and_modes[start][0]),
+                    'to_sample_id': str(ids_and_modes[end][0]),
+                    'travel_mode': mode,
+                },
+            )
+            assert response.status_code == 200, response.text
+        start = end + 1
 
 
 def _open_session(client, api_prefix, *, trip_id, user, started_at=START):

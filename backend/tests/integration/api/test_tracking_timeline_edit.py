@@ -47,12 +47,17 @@ def _upload_ids(client, api_prefix, *, trip_id, user, session_id) -> list[str]:
                     'latitude': latitude,
                     'longitude': longitude,
                     'accuracy_meters': 10,
-                    # Explicit, so detection never changes them.
-                    'travel_mode': 'WALK',
                 }
                 for sample_id, (offset, latitude, longitude) in zip(ids, FIXES, strict=True)
             ]
         },
+    )
+    assert response.status_code == 200, response.text
+    # Set by a person, so detection never changes them.
+    response = client.patch(
+        f'{api_prefix}/trips/{trip_id}/tracking/sessions/{session_id}/travel-mode',
+        headers=_auth_headers(user),
+        json={'from_sample_id': ids[0], 'to_sample_id': ids[-1], 'travel_mode': 'WALK'},
     )
     assert response.status_code == 200, response.text
     return ids

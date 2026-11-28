@@ -4,7 +4,6 @@ import {
   type SQLiteDBConnection,
 } from '@capacitor-community/sqlite'
 
-import type { TravelMode } from '@/api/client'
 import type {
   PendingSession,
   QueueBackend,
@@ -61,7 +60,6 @@ type SessionRow = {
   ended_at: string | null
   create_acked: number
   end_acked: number
-  current_travel_mode: string | null
   clock_offset_ms: number | null
 }
 
@@ -72,7 +70,6 @@ type SampleRow = {
   latitude: number
   longitude: number
   accuracy_meters: number | null
-  travel_mode: string
   speed_mps: number | null
   heading_degrees: number | null
   altitude_meters: number | null
@@ -83,7 +80,6 @@ function sessionFromRow(row: SessionRow): PendingSession {
   return {
     clockOffsetMs: row.clock_offset_ms,
     createAcked: row.create_acked === 1,
-    currentTravelMode: (row.current_travel_mode as TravelMode | null) ?? null,
     endAcked: row.end_acked === 1,
     endedAt: row.ended_at,
     recordedByUserId: row.recorded_by_user_id,
@@ -106,7 +102,6 @@ function sampleFromRow(row: SampleRow): QueuedSample {
     recordedAt: row.recorded_at,
     sessionId: row.session_id,
     speedMps: row.speed_mps,
-    travelMode: row.travel_mode as TravelMode,
   }
 }
 
@@ -171,8 +166,8 @@ export class SqliteQueueBackend implements QueueBackend {
   async putPendingSession(session: PendingSession): Promise<void> {
     await this.connection.run(
       `INSERT INTO pending_sessions
-        (session_id, trip_id, trip_title, recorded_by_user_id, started_at, ended_at, create_acked, end_acked, current_travel_mode, clock_offset_ms)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        (session_id, trip_id, trip_title, recorded_by_user_id, started_at, ended_at, create_acked, end_acked, clock_offset_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(session_id) DO UPDATE SET
         trip_id = excluded.trip_id,
         trip_title = excluded.trip_title,
@@ -181,7 +176,6 @@ export class SqliteQueueBackend implements QueueBackend {
         ended_at = excluded.ended_at,
         create_acked = excluded.create_acked,
         end_acked = excluded.end_acked,
-        current_travel_mode = excluded.current_travel_mode,
         clock_offset_ms = excluded.clock_offset_ms`,
       [
         session.sessionId,
@@ -192,7 +186,6 @@ export class SqliteQueueBackend implements QueueBackend {
         session.endedAt,
         session.createAcked ? 1 : 0,
         session.endAcked ? 1 : 0,
-        session.currentTravelMode ?? null,
         session.clockOffsetMs ?? null,
       ],
     )
@@ -236,8 +229,8 @@ export class SqliteQueueBackend implements QueueBackend {
     await this.connection.run(
       `INSERT INTO pending_samples
         (id, session_id, recorded_at, latitude, longitude, accuracy_meters,
-         travel_mode, speed_mps, heading_degrees, altitude_meters, enqueued_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         speed_mps, heading_degrees, altitude_meters, enqueued_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO NOTHING`,
       [
         sample.id,
@@ -246,7 +239,6 @@ export class SqliteQueueBackend implements QueueBackend {
         sample.latitude,
         sample.longitude,
         sample.accuracyMeters,
-        sample.travelMode,
         sample.speedMps,
         sample.headingDegrees,
         sample.altitudeMeters,

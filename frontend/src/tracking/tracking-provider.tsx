@@ -292,8 +292,6 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
         recordedAt: fix.recordedAt,
         sessionId,
         speedMps: fix.speedMps,
-        // Modes are detected on the server, or set in the editor.
-        travelMode: 'UNKNOWN',
       })
 
       lastAcceptedAtRef.current = Date.now()

@@ -408,7 +408,6 @@ export class SessionUploader {
         // outgoing wire payload is corrected.
         recorded_at: applyClockOffset(sample.recordedAt, offsetMs),
         speed_mps: sample.speedMps,
-        travel_mode: sample.travelMode,
       }))
 
       const result = await classify(

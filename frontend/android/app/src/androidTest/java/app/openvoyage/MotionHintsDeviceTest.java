@@ -131,7 +131,7 @@ public class MotionHintsDeviceTest {
         assertEquals(2, samples.length());
         for (int index = 0; index < samples.length(); index++) {
             assertFalse(samples.getJSONObject(index).has("activity"));
-            assertEquals("UNKNOWN", samples.getJSONObject(index).getString("travel_mode"));
+            assertFalse(samples.getJSONObject(index).has("travel_mode"));
         }
     }
 

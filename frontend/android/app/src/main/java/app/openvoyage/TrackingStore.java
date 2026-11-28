@@ -224,7 +224,6 @@ final class TrackingStore extends SQLiteOpenHelper {
         put(s, "boot", boot());
         put(s, "startedAt", Instant.ofEpochMilli(wall).toString());
         put(s, "endedAt", null);
-        put(s, "travelMode", "UNKNOWN");
         put(s, "reason", "Recording locally; open online to enable background upload.");
         ContentValues cv = new ContentValues();
         cv.put("id", s.optString("sessionId"));
@@ -323,8 +322,6 @@ final class TrackingStore extends SQLiteOpenHelper {
         put(p, "speed_mps", l.hasSpeed() ? Math.max(0, l.getSpeed()) : null);
         put(p, "heading_degrees", l.hasBearing() ? l.getBearing() : null);
         put(p, "altitude_meters", l.hasAltitude() ? l.getAltitude() : null);
-        // Modes are detected on the server, or set in the editor.
-        put(p, "travel_mode", "UNKNOWN");
         if (last != null) {
             // The hop into this fix. Left out when hints are off or unknown.
             String activity = MotionHints.choose(context, last.optLong("elapsed"), at);

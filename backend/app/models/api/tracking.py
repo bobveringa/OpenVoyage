@@ -83,8 +83,9 @@ class TrackSampleRequest(BaseModel):
     speed_mps: float | None = Field(default=None, ge=0)
     heading_degrees: float | None = Field(default=None, ge=0, le=360)
     altitude_meters: float | None = None
-    travel_mode: TravelMode = TravelMode.UNKNOWN
-    # Write-only: never part of any response, export or log.
+    # Modes are detected on the server or set with the range endpoint; an
+    # upload never carries one. Write-only: never part of any response,
+    # export or log.
     activity: Literal['STILL', 'FOOT', 'BIKE', 'VEHICLE'] | None = None
 
     @field_validator('altitude_meters')

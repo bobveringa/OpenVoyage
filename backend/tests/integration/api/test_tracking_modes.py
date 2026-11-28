@@ -31,17 +31,15 @@ def _stored(db_session, sample_id: str) -> GpsTrackSample | None:
 
 
 @pytest.mark.integration
-def test_upload_marks_unknown_as_auto_and_a_picked_mode_as_user(tracking) -> None:  # noqa: F811
+def test_uploads_are_automatic_and_ignore_a_sent_mode(tracking) -> None:  # noqa: F811
     session_id = uuid.uuid4()
     tracking.put_session(session_id, started_at=START)
-    automatic = _sample(offset_seconds=60)
-    picked = _sample(offset_seconds=120, travel_mode='WALK', latitude=51.501)
-    assert tracking.upload(session_id, [automatic, picked]).status_code == 200
+    # Modes come from detection or the range endpoint, never from an upload.
+    sent = {**_sample(offset_seconds=60), 'travel_mode': 'WALK'}
+    assert tracking.upload(session_id, [sent]).status_code == 200
 
-    items = {item['id']: item for item in tracking.raw_samples(session_id).json()['items']}
-    assert items[automatic['id']]['travel_mode_source'] == 'AUTO'
-    assert items[picked['id']]['travel_mode'] == 'WALK'
-    assert items[picked['id']]['travel_mode_source'] == 'USER'
+    (item,) = tracking.raw_samples(session_id).json()['items']
+    assert (item['travel_mode'], item['travel_mode_source']) == ('UNKNOWN', 'AUTO')
 
 
 @pytest.mark.integration

@@ -3760,8 +3760,6 @@ export interface components {
             recorded_at: string;
             /** Speed Mps */
             speed_mps?: number | null;
-            /** @default UNKNOWN */
-            travel_mode: components["schemas"]["TravelMode"];
         };
         /** TrackSampleResponse */
         TrackSampleResponse: {

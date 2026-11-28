@@ -71,16 +71,41 @@ def _upload(client, api_prefix, *, trip_id, user, session_id, points):
                     'latitude': latitude,
                     'longitude': longitude,
                     'accuracy_meters': None,
-                    'travel_mode': mode,
                 }
-                for sample_id, (offset, latitude, longitude, mode) in zip(
+                for sample_id, (offset, latitude, longitude, _) in zip(
                     sample_ids, points, strict=True
                 )
             ]
         },
     )
     assert response.status_code == 200, response.text
+    _set_modes(
+        client, api_prefix, trip_id, user, session_id,
+        [(sample_id, point[3]) for sample_id, point in zip(sample_ids, points, strict=True)],
+    )
     return sample_ids
+
+
+def _set_modes(client, api_prefix, trip_id, user, session_id, ids_and_modes) -> None:
+    """Give samples a USER mode the way a person does, one run at a time."""
+    start = 0
+    while start < len(ids_and_modes):
+        mode = ids_and_modes[start][1]
+        end = start
+        while end + 1 < len(ids_and_modes) and ids_and_modes[end + 1][1] == mode:
+            end += 1
+        if mode != 'UNKNOWN':
+            response = client.patch(
+                f'{api_prefix}/trips/{trip_id}/tracking/sessions/{session_id}/travel-mode',
+                headers=_auth_headers(user),
+                json={
+                    'from_sample_id': str(ids_and_modes[start][0]),
+                    'to_sample_id': str(ids_and_modes[end][0]),
+                    'travel_mode': mode,
+                },
+            )
+            assert response.status_code == 200, response.text
+        start = end + 1
 
 
 def _flags(db_session, sample_id):

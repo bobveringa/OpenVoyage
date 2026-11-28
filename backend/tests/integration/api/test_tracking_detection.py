@@ -37,7 +37,6 @@ def _upload_track(client, api_prefix, trip_id, user, session_id, track, *, offse
             'longitude': point.longitude,
             'accuracy_meters': point.accuracy_meters,
             'speed_mps': point.speed_mps,
-            'travel_mode': mode,
         }
         for point, t in zip(track.points, track.times, strict=True)
     ]
@@ -46,6 +45,13 @@ def _upload_track(client, api_prefix, trip_id, user, session_id, track, *, offse
             f'{api_prefix}/trips/{trip_id}/tracking/sessions/{session_id}/samples/batch',
             headers=_auth_headers(user),
             json={'samples': samples[start : start + 500]},
+        )
+        assert response.status_code == 200, response.text
+    if mode != 'UNKNOWN':
+        response = client.patch(
+            f'{api_prefix}/trips/{trip_id}/tracking/sessions/{session_id}/travel-mode',
+            headers=_auth_headers(user),
+            json={'from_sample_id': samples[0]['id'], 'to_sample_id': samples[-1]['id'], 'travel_mode': mode},
         )
         assert response.status_code == 200, response.text
     return [sample['id'] for sample in samples]

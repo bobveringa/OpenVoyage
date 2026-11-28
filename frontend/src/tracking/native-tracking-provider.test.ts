@@ -70,7 +70,6 @@ const recording = (): NativeRecording => ({
   apiBaseUrl: 'https://travel.test',
   startedAt: '2026-10-16T10:00:00Z',
   endedAt: null,
-  travelMode: 'WALK',
   pending: 3,
   dropped: 0,
   reason: 'Upload authorization expired; open online to resume syncing.',

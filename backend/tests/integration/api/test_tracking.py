@@ -31,7 +31,6 @@ def _sample(
     offset_seconds: int,
     latitude: float = 51.5,
     longitude: float = 5.5,
-    travel_mode: str = 'UNKNOWN',
     sample_id: uuid.UUID | None = None,
     speed_mps: float | None = None,
     heading_degrees: float | None = None,
@@ -46,7 +45,6 @@ def _sample(
         'speed_mps': speed_mps,
         'heading_degrees': heading_degrees,
         'altitude_meters': altitude_meters,
-        'travel_mode': travel_mode,
     }
 
 
@@ -1299,7 +1297,7 @@ def test_mode_edits_and_deletions_reject_ids_from_another_trip(
 def test_mode_edits_survive_a_re_upload(tracking) -> None:
     session_id = uuid.uuid4()
     tracking.put_session(session_id, started_at=START)
-    sample = _sample(offset_seconds=60, travel_mode='WALK')
+    sample = _sample(offset_seconds=60)
     tracking.upload(session_id, [sample])
 
     changed = tracking.set_mode(
