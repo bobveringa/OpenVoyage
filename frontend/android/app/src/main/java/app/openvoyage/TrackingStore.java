@@ -428,6 +428,22 @@ final class TrackingStore extends SQLiteOpenHelper {
         getWritableDatabase().delete("sessions", "id=?", new String[] {s.optString("sessionId")});
     }
 
+    /** Drops a recording that can no longer sync, with any points it still holds. */
+    synchronized boolean forget(String id) {
+        JSONObject s = session(id);
+        if (s == null || !s.optBoolean("terminal")) return false;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("samples", "session=?", new String[] {id});
+            db.delete("sessions", "id=?", new String[] {id});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return true;
+    }
+
     synchronized void updateCredentialClock(String id, JSONObject token, long generation) {
         JSONObject s = session(id);
         if (s == null || s.optLong("generation") != generation) return;

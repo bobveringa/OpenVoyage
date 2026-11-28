@@ -200,6 +200,14 @@ public final class TrackingIpcProvider extends ContentProvider {
                     }
                     break;
                 }
+            case "forget":
+                {
+                    // Only a recording that can no longer sync; its work is already cancelled.
+                    org.json.JSONObject s = store.session(id);
+                    if (s != null && s.optString("userId").equals(store.meta("identity", "")))
+                        store.forget(id);
+                    break;
+                }
             case "recover":
                 {
                     org.json.JSONArray rows = store.sessions();

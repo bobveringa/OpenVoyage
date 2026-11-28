@@ -415,6 +415,12 @@ public class TrackingUploadDeviceTest {
         assertEquals(requests, server.requests.size());
         JSONObject next = begin();
         assertFalse(store.predecessorPending(next));
+        // Dismissing it removes the recording and its points; a live one stays.
+        assertFalse(store.forget(next.getString("sessionId")));
+        assertTrue(store.forget(id));
+        assertNull(store.session(id));
+        assertEquals(0, store.count(id));
+        assertNotNull(store.session(next.getString("sessionId")));
     }
 
     @Test

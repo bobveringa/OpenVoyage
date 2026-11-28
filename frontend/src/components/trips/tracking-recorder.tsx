@@ -6,10 +6,12 @@ import {
   Navigation,
   Radio,
   Square,
+  X,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
 import { Button } from '@/components/ui/button'
+import { TrackingConfirmation } from '@/components/ui/tracking-confirmation'
 import { formatDateTime } from '@/lib/date-time'
 import {
   isActivityRecognitionAvailable,
@@ -25,6 +27,7 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
   const { activeSession } = tracking
   const [now, setNow] = useState(Date.now)
   const [requestingSync, setRequestingSync] = useState(false)
+  const [confirmDismiss, setConfirmDismiss] = useState(false)
   const isSyncing = Boolean(activeSession?.endedAt) || tracking.status === 'syncing'
   const startup = tracking.startupFeedback
   const locationFoundAt = startup?.locationFoundAt ?? null
@@ -52,6 +55,12 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
     tracking.uploaderSnapshot?.queueDepth ??
     0
   const upload = tracking.uploaderSnapshot?.status
+  // A recording that can no longer sync, e.g. deleted on the server.
+  const terminated = upload === 'terminated'
+  const dismiss = () => {
+    setConfirmDismiss(false)
+    void tracking.dismissRecording?.()
+  }
   const syncMessage = tracking.syncMessage ?? (
     upload === 'paused-wifi-required'
       ? 'Waiting for Wi-Fi. Your points are saved on this device.'
@@ -162,7 +171,7 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
             <p className="mt-1 text-xs leading-5 text-muted-foreground tabular-nums">
               {queued} point{queued === 1 ? '' : 's'} waiting to sync
             </p>
-            {isSyncing && (
+            {isSyncing && !terminated && (
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
                 Your recording has ended. You can leave while the remaining points sync.
               </p>
@@ -172,7 +181,16 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
                 Last synced {formatDateTime(new Date(tracking.uploaderSnapshot.lastSyncAt), { dateStyle: 'short', timeStyle: 'short' })}
               </p>
             ) : null}
-            {tracking.syncNow && (
+            {terminated && tracking.dismissRecording ? (
+              <Button
+                className="mt-2"
+                variant="outline"
+                onClick={() => (queued > 0 ? setConfirmDismiss(true) : dismiss())}
+              >
+                <X className="size-4" aria-hidden="true" />
+                Dismiss
+              </Button>
+            ) : tracking.syncNow && (
               <div className="mt-2 space-y-1">
                 <Button
                   variant="outline"
@@ -208,6 +226,17 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
             <Square className="size-4 fill-current" aria-hidden="true" />
             {tracking.status === 'stopping' ? 'Stopping…' : 'Stop tracking'}
           </Button>
+        )}
+        {confirmDismiss && (
+          <TrackingConfirmation
+            title="Remove this recording from this phone?"
+            description={`${queued} point${queued === 1 ? '' : 's'} that couldn't be uploaded will be deleted.`}
+            confirmLabel="Remove"
+            cancelLabel="Keep"
+            destructive
+            onCancel={() => setConfirmDismiss(false)}
+            onConfirm={dismiss}
+          />
         )}
       </div>
     </section>
