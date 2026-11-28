@@ -47,7 +47,7 @@ export function Preview() {
   const [requests, setRequests] = useState<unknown[]>([])
   const [opened, setOpened] = useState('')
   const { opening, after } = routes(modes)
-  const map = <TripLeafletMap draftMapLocation={null} mapPointEnabled={false} onDraftMapPointSelect={() => {}}
+  const map = <TripLeafletMap fitMode={params.has('mobile') ? 'mobile-travel' : 'workspace'} draftMapLocation={null} mapPointEnabled={false} onDraftMapPointSelect={() => {}}
     resetNonce={0} routeMode="travel-timeline" stops={[]} connections={[]} travelPosts={[post(after)]}
     trackingGeometry={{ openingRoute: { durationSeconds: null, segments: opening } }} />
   return <main style={{ position: 'relative', height: '100dvh' }}>

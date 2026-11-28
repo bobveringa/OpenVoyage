@@ -86,3 +86,34 @@ for (const [name, query] of [['a viewer or share-link reader', '?editable&no-ran
     await expect(page.getByRole('dialog', { name: 'Change transport' })).toHaveCount(0)
   })
 }
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+
+  test('the picker is a sheet with labelled touch-size tiles, the stretch kept in view above it', async ({ page }) => {
+    await page.goto('/tests/e2e/fixtures/mode-badges.html?editable&mobile')
+    const car = page.locator('.trip-map-mode-badge[data-travel-mode="CAR"]')
+    const map = (await page.locator('.leaflet-container').boundingBox())!
+    for (let step = 0; step < 4 && !(await car.count()); step += 1) {
+      await page.mouse.dblclick(map.x + map.width / 2, map.y + map.height / 2)
+      await page.waitForTimeout(700)
+    }
+    const badge = (await car.boundingBox())!
+    await page.mouse.click(badge.x + badge.width / 2, badge.y + badge.height / 2)
+    const sheet = page.getByRole('dialog', { name: 'Change transport' })
+    await expect(sheet).toHaveAttribute('data-layout', 'sheet')
+    const train = sheet.getByRole('button', { name: 'Train', exact: true })
+    await expect(train).toHaveText('Train')
+    const tile = (await train.boundingBox())!
+    expect(tile.height).toBeGreaterThanOrEqual(44)
+    // The whole highlighted stretch ends up above the sheet.
+    await page.waitForTimeout(1200)
+    const top = (await sheet.boundingBox())!.y
+    const highlight = await page.locator('path.trip-map-mode-highlight').first().boundingBox()
+    expect(highlight!.y + highlight!.height).toBeLessThanOrEqual(top)
+    await page.screenshot({ path: test.info().outputPath('phone-sheet.png') })
+    await train.click()
+    await expect(page.getByTestId('requests')).toContainText('"travelMode":"TRAIN"')
+    await expect(sheet).toHaveCount(0)
+  })
+})

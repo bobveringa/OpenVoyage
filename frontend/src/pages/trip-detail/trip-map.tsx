@@ -10,7 +10,7 @@ import {
   shiftWorldRoute,
 } from '@/lib/map-world-copies'
 import { Compass, MapPin, SquarePen, X } from 'lucide-react'
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PlanningSessionContext } from './planning-session'
 import { airportTransferLabel, getAirportTransfers, type AirportTransfer } from './airport-transfers'
 import { flightFocusCoordinates } from './flight-map-focus'
@@ -380,6 +380,10 @@ export function TripLeafletMap({
   const routeEndpointLayerRef = useRef<RepeatedWorldLayer | null>(null)
   const modeBadgeLayerRef = useRef<RepeatedWorldLayer | null>(null)
   const modeHighlightLayerRef = useRef<RepeatedWorldLayer | null>(null)
+  const modeSheetRef = useRef<HTMLDivElement | null>(null)
+  // Set while the map moves to show a stretch above the sheet, so that move
+  // doesn't close the picker the way a user's pan does.
+  const modeEditorMovingRef = useRef(false)
   const modeEditing = useContext(TravelModeEditContext)
   const modeEditingRef = useRef(modeEditing)
   modeEditingRef.current = modeEditing
@@ -659,19 +663,47 @@ export function TripLeafletMap({
       if (routeMode !== 'travel-timeline') return
       renderModeBadgeLayer(map, layer, travelPostsRef.current, trackingGeometryRef.current.openingRoute, offset, openEditor)
     })
-    const closeEditor = () => setModeEditor(null)
+    const closeEditor = () => {
+      if (!modeEditorMovingRef.current) setModeEditor(null)
+    }
     renderBadges()
     setModeEditor(null)
     map.on('zoomend', renderBadges)
-    map.on('movestart zoomstart', closeEditor)
+    map.on('movestart zoomstart click', closeEditor)
     return () => {
       map.off('zoomend', renderBadges)
-      map.off('movestart zoomstart', closeEditor)
+      map.off('movestart zoomstart click', closeEditor)
     }
   }, [routeKey, routeMode, showZoomControls, mobilePickerStopId, canEditModes])
 
   // The stretch the picker changes, drawn over the route while it is open.
   const highlightedRun = modeEditor?.run ?? null
+
+  // On a narrow map the picker is a sheet along the bottom: move the map so
+  // the whole stretch shows above it.
+  const modeSheet = (mapContainerRef.current?.clientWidth ?? Infinity) < MODE_SHEET_MAX_WIDTH
+  useLayoutEffect(() => {
+    const map = mapRef.current
+    const sheet = modeSheetRef.current
+    if (!map || !sheet || !highlightedRun || !modeSheet) return
+    const first = highlightedRun.coordinates[0]!
+    const shift = nearestWorldCoordinate([first[0], first[1]], map.getCenter().lng)[1] - first[1]
+    const bounds = L.latLngBounds(highlightedRun.coordinates.map(([lat, lon]) => [lat, lon + shift] as L.LatLngTuple))
+    modeEditorMovingRef.current = true
+    const settle = window.setTimeout(() => { modeEditorMovingRef.current = false }, 1200)
+    map.once('moveend', () => {
+      window.clearTimeout(settle)
+      modeEditorMovingRef.current = false
+    })
+    map.fitBounds(bounds, {
+      animate: true,
+      maxZoom: map.getZoom(),
+      paddingBottomRight: [24, sheet.offsetHeight + 24],
+      // Room for the buttons a phone map keeps along its top.
+      paddingTopLeft: [24, 72],
+    })
+    return () => window.clearTimeout(settle)
+  }, [highlightedRun, modeSheet])
   useEffect(() => {
     const layer = modeHighlightLayerRef.current
     if (!layer) return
@@ -934,17 +966,21 @@ export function TripLeafletMap({
       {modeEditor && modeEditing ? (
         <div
           aria-label="Change transport"
-          className="absolute z-[900] w-[17.5rem] max-w-[calc(100%-1rem)] space-y-2.5 rounded-2xl border border-border bg-card p-3 text-sm shadow-soft"
+          className={modeSheet
+            ? 'absolute inset-x-2 bottom-2 z-[900] max-h-[80%] space-y-3 overflow-y-auto rounded-2xl border border-border bg-card p-3 pb-[max(0.75rem,var(--app-safe-area-inset-bottom))] text-sm shadow-soft'
+            : 'absolute z-[900] w-[17.5rem] max-w-[calc(100%-1rem)] space-y-2.5 rounded-2xl border border-border bg-card p-3 text-sm shadow-soft'}
+          data-layout={modeSheet ? 'sheet' : 'popover'}
           onKeyDown={(event) => { if (event.key === 'Escape') setModeEditor(null) }}
+          ref={modeSheetRef}
           role="dialog"
-          style={modeEditorPosition(modeEditor, mapContainerRef.current)}
+          style={modeSheet ? undefined : modeEditorPosition(modeEditor, mapContainerRef.current)}
         >
           <div className="flex items-center justify-between gap-2">
             <p className="min-w-0 truncate">
               <span className="font-medium">{getTravelModeLabel(modeEditor.run.travelMode)}</span>
               <span className="text-muted-foreground"> · {formatRunDistance(modeEditor.run)} highlighted</span>
             </p>
-            <Button aria-label="Close" className="size-7 shrink-0" onClick={() => setModeEditor(null)} size="icon" type="button" variant="ghost">
+            <Button aria-label="Close" className={modeSheet ? 'size-10 shrink-0' : 'size-7 shrink-0'} onClick={() => setModeEditor(null)} size="icon" type="button" variant="ghost">
               <X aria-hidden="true" className="size-4" />
             </Button>
           </div>
@@ -952,21 +988,22 @@ export function TripLeafletMap({
             disabled={modeEditor.busy}
             label="Change transport to"
             onPick={(travelMode) => void pickMode(travelMode)}
-            variant="icons"
+            variant={modeSheet ? 'tiles' : 'icons'}
           />
           {modeEditor.error ? <p className="text-xs text-destructive" role="alert">{modeEditor.error}</p> : null}
-          <button
-            className="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-2 hover:underline"
+          <Button
+            className={modeSheet ? 'min-h-11 w-full' : 'h-auto p-0 text-xs font-medium text-primary underline-offset-2 hover:bg-transparent hover:underline'}
             onClick={() => {
               const edit = modeEditor.run.edit
               setModeEditor(null)
               if (edit) modeEditingRef.current?.openRecording(edit)
             }}
             type="button"
+            variant={modeSheet ? 'outline' : 'ghost'}
           >
-            <SquarePen aria-hidden="true" className="size-3.5" />
+            <SquarePen aria-hidden="true" className={modeSheet ? 'size-4' : 'size-3.5'} />
             Open this stretch in the editor
-          </button>
+          </Button>
         </div>
       ) : null}
     </>
@@ -1175,6 +1212,8 @@ function renderRouteEndpointMarker(
 }
 
 const MODE_EDITOR_SIZE = { width: 280, height: 160 }
+/** Maps narrower than this get the picker as a sheet along the bottom. */
+const MODE_SHEET_MAX_WIDTH = 640
 
 /** Beside the highlighted stretch if there is room, else above or below its badge. */
 function modeEditorPosition(
