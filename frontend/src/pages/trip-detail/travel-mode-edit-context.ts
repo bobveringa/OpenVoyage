@@ -10,7 +10,8 @@ import type { ModeBadgeEdit } from './trip-map-mode-badges'
  */
 export type TravelModeEditing = {
   changeTravelMode: (edit: ModeBadgeEdit, travelMode: TravelMode | null) => Promise<void>
-  openRecording: (sessionId: string) => void
+  /** Opens the stretch's recording in the editor, with the stretch selected. */
+  openRecording: (edit: ModeBadgeEdit) => void
 }
 
 export const TravelModeEditContext = createContext<TravelModeEditing | null>(null)

@@ -300,7 +300,7 @@ for (const { mobile, insecure } of [
 
 type ModeRequest = { from_sample_id?: string; after_sample_id?: string; to_sample_id: string; travel_mode: string | null }
 
-async function openEditor(page: import('@playwright/test').Page, options: { source?: string } = {}) {
+async function openEditor(page: import('@playwright/test').Page, options: { source?: string; stretch?: boolean } = {}) {
   const requests: ModeRequest[] = []
   const state = points.map((point) => ({ ...point }))
   await page.route('**/api/v1/**', async (route) => {
@@ -338,8 +338,8 @@ async function openEditor(page: import('@playwright/test').Page, options: { sour
   await page.route('**/tile.openstreetmap.org/**', (route) => route.fulfill({
     contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256"><rect width="256" height="256" fill="#d5e5cf"/></svg>',
   }))
-  await page.goto('/tests/e2e/fixtures/tracking-editor.html')
-  await page.getByRole('button').filter({ hasText: '5 points' }).click()
+  await page.goto(`/tests/e2e/fixtures/tracking-editor.html${options.stretch ? '?stretch' : ''}`)
+  if (!options.stretch) await page.getByRole('button').filter({ hasText: '5 points' }).click()
   await expect(page.getByRole('dialog', { name: 'Recording details' })).toBeVisible()
   return requests
 }
@@ -367,7 +367,7 @@ test('Transport tool changes stretches, splits from a point and resets to automa
   await page.getByRole('button', { name: 'Edit point', exact: true }).click()
   await page.getByLabel('Point number').fill('2')
   await page.getByRole('button', { name: 'Transport', exact: true }).click()
-  await page.getByRole('button', { name: 'Change mode from here' }).click()
+  await page.getByRole('button', { name: 'Split from point' }).click()
   await page.getByRole('group', { name: 'Transport mode' }).getByRole('button', { name: 'Bike', exact: true }).click()
   await expect.poll(() => requests.length).toBe(2)
   expect(requests[1]).toEqual({ from_sample_id: 'point-2', to_sample_id: 'point-2', travel_mode: 'BIKE' })
@@ -377,12 +377,12 @@ test('Transport tool changes stretches, splits from a point and resets to automa
   await page.getByRole('button', { name: 'Edit point', exact: true }).click()
   await page.getByLabel('Point number').fill('5')
   await page.getByRole('button', { name: 'Transport', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Change mode from here' })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Split from point' })).toBeDisabled()
 
   // Several stretches at once: shift-click, or extend to the next one.
   await stretches.nth(0).click()
   await stretches.nth(1).click({ modifiers: ['Shift'] })
-  await page.getByRole('button', { name: 'Extend to next stretch' }).click()
+  await page.getByRole('button', { name: 'Extend to next' }).click()
   await expect(page.getByText('Mode for 3 stretches')).toBeVisible()
   await page.getByRole('group', { name: 'Transport mode' }).getByRole('button', { name: 'Ferry', exact: true }).click()
   await expect.poll(() => requests.length).toBe(3)
@@ -412,4 +412,46 @@ test('a finished flight recording has no Transport tool', async ({ page }) => {
   await openEditor(page, { source: 'FLIGHT_TRACK' })
   await expect(page.getByRole('button', { name: 'Edit point', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Transport', exact: true })).toHaveCount(0)
+})
+
+
+test('a stretch opened from the map starts selected in the Transport tool', async ({ page }) => {
+  await openEditor(page, { stretch: true })
+  const stretches = page.getByRole('list', { name: 'Transport stretches' }).getByRole('button')
+  // After point-2 up to point-4 is the drive.
+  await expect(stretches.nth(1)).toHaveAttribute('aria-pressed', 'true')
+  await expect(stretches.nth(0)).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByText('Mode for this stretch')).toBeVisible()
+})
+
+test('selecting a stretch zooms the map to it', async ({ page }) => {
+  // Keep a handle to each Leaflet map as it is created (test browser only).
+  await page.addInitScript(() => {
+    let leaflet: unknown
+    Object.defineProperty(window, 'L', {
+      configurable: true,
+      get: () => leaflet,
+      set: (value: { Map: { addInitHook: (hook: () => void) => void } }) => {
+        leaflet = value
+        value.Map.addInitHook(function (this: unknown) {
+          ((window as unknown as { __maps?: unknown[] }).__maps ??= []).push(this)
+        })
+      },
+    })
+  })
+  await openEditor(page)
+  await page.getByRole('button', { name: 'Transport', exact: true }).click()
+  type View = { lat: number; lng: number; zoom: number }
+  const view = () => page.evaluate(() => {
+    type LeafletMap = { getCenter(): { lat: number; lng: number }; getZoom(): number; getContainer(): HTMLElement }
+    const map = (window as unknown as { __maps: LeafletMap[] }).__maps.filter((item) => item.getContainer().isConnected).pop()!
+    return { ...map.getCenter(), zoom: map.getZoom() }
+  })
+  const before: View = await view()
+  // The walk is the first three points; the map moves to centre on it.
+  await page.getByRole('list', { name: 'Transport stretches' }).getByRole('button').first().click()
+  await expect.poll(async () => {
+    const after = await view()
+    return Math.abs(after.lat - before.lat) + Math.abs(after.lng - before.lng) + Math.abs(after.zoom - before.zoom)
+  }).toBeGreaterThan(0.0001)
 })

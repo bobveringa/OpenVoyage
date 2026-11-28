@@ -13,42 +13,47 @@ const PICKABLE_MODES: readonly TravelMode[] = [
 /**
  * The transport mode choice for a stretch of GPS route, in the editor and on
  * the map. "Automatic" (null) hands the stretch back to detection; "No mode"
- * keeps it without an icon.
+ * keeps it without an icon. The `icons` variant is a compact row of icon
+ * buttons for the map.
  */
 export function TravelModePicker({
-  columns = 2,
   current,
   disabled = false,
   label = 'Transport mode',
   onPick,
+  variant = 'list',
 }: {
-  columns?: 2 | 3
   /** The stretch's mode now; a USER mode marks that option as chosen. */
   current?: { travelMode: TravelMode; source: 'AUTO' | 'USER' } | null
   disabled?: boolean
   label?: string
   onPick: (travelMode: TravelMode | null) => void
+  variant?: 'list' | 'icons'
 }) {
   const chosen = current?.source === 'USER' ? current.travelMode : current ? null : undefined
+  const compact = variant === 'icons'
   const option = (key: string, text: string, icon: ReactNode, value: TravelMode | null) => (
     <button
+      aria-label={compact ? text : undefined}
       aria-pressed={chosen === value}
       className={cn(
-        'flex min-h-11 items-center gap-2 rounded-lg border border-border px-2.5 text-left text-sm transition-colors',
+        'flex items-center rounded-lg border border-border transition-colors',
         'hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50',
-        chosen === value && 'border-primary bg-primary/10 font-medium',
+        compact ? 'size-9 justify-center' : 'min-h-11 gap-2 px-2.5 text-left text-sm',
+        chosen === value && 'border-primary bg-primary/10 font-medium text-primary',
       )}
       disabled={disabled}
       key={key}
       onClick={() => onPick(value)}
+      title={compact ? text : undefined}
       type="button"
     >
       {icon}
-      {text}
+      {compact ? null : text}
     </button>
   )
   return (
-    <div aria-label={label} className={cn('grid gap-1.5', columns === 3 ? 'grid-cols-3' : 'grid-cols-2')} role="group">
+    <div aria-label={label} className={cn('grid gap-1.5', compact ? 'grid-cols-6' : 'grid-cols-2')} role="group">
       {option('automatic', 'Automatic', <Sparkles aria-hidden="true" className="size-4 shrink-0" />, null)}
       {PICKABLE_MODES.map((mode) => {
         const Icon = getTravelModeIcon(mode)

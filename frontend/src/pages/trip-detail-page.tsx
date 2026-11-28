@@ -699,7 +699,9 @@ export function TripDetailPage({
     ],
   )
 
-  const [gpsSessionToOpen, setGpsSessionToOpen] = useState<string | null>(null)
+  const [gpsStretch, setGpsStretch] = useState<{
+    sessionId: string; afterSampleId: string; toSampleId: string; request: number
+  } | null>(null)
   const refreshTracking = useCallback(async () => {
     const [{ posts, trackingGeometry }, candidates] = await Promise.all([
       fetchTravelTimeline(),
@@ -1781,8 +1783,8 @@ export function TripDetailPage({
       })
       await refreshTracking()
     },
-    openRecording: (sessionId: string) => {
-      setGpsSessionToOpen(sessionId)
+    openRecording: (edit: ModeBadgeEdit) => {
+      setGpsStretch((current) => ({ ...edit, request: (current?.request ?? 0) + 1 }))
       openManagement('gps')
     },
   } : null
@@ -1962,7 +1964,7 @@ export function TripDetailPage({
           onRevokeLink={handleShareLinkRevoke}
           onRestoreLink={handleShareLinkRestore}
           onUpdateLink={handleShareLinkUpdate}
-          gpsSessionId={gpsSessionToOpen}
+          gpsStretch={gpsStretch}
           onTrackingChanged={() => {
             // Mode edits and deletions change public geometry, so reload the
             // authoritative timeline rather than patching it locally.

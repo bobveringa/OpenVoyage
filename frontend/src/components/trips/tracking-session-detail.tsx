@@ -33,6 +33,8 @@ type Props = {
   onSaved: () => Promise<void>
   /** Transport modes changed on the server: the trip map should refresh. */
   onModesChanged?: () => void
+  /** A stretch to open the Transport tool on, e.g. one picked on the travel map. */
+  initialStretch?: { afterSampleId: string; toSampleId: string } | null
 }
 export function TrackingSessionDetail({
   accessToken,
@@ -43,6 +45,7 @@ export function TrackingSessionDetail({
   onBack,
   onSaved,
   onModesChanged,
+  initialStretch = null,
 }: Props) {
   const isFlight = session.source === 'FLIGHT_ESTIMATE' || session.source === 'FLIGHT_TRACK'
   const readOnly = isFlight && !session.ended_at
@@ -51,7 +54,8 @@ export function TrackingSessionDetail({
   const mapContainer = useRef<HTMLDivElement>(null)
   const nextDraftPointId = useRef(0)
   const [mapExpanded, setMapExpanded] = useState(false)
-  const [tool, setTool] = useState<'point' | 'transport'>('point')
+  const [tool, setTool] = useState<'point' | 'transport'>(initialStretch && !isFlight ? 'transport' : 'point')
+  const [focus, setFocus] = useState<{ ids: readonly string[]; key: number }>({ ids: [], key: 0 })
   const [highlight, setHighlight] = useState<readonly string[] | null>(null)
   const [draft, setDraft] = useState<readonly DraftPoint[]>(initial)
   const [history, setHistory] = useState<(readonly DraftPoint[])[]>([])
@@ -83,6 +87,10 @@ export function TrackingSessionDetail({
     [draft, range],
   )
   const dirty = history.length > 0
+  const focusPoints = useMemo(() => {
+    const ids = new Set(focus.ids)
+    return draft.filter((p) => ids.has(p.id))
+  }, [draft, focus])
   const highlighted = useMemo(() => {
     if (tool !== 'transport' || !highlight) return null
     const ids = new Set(highlight)
@@ -298,6 +306,8 @@ export function TrackingSessionDetail({
           insertion={tool === 'point' ? insertion : null}
           disabled={busy || readOnly}
           fitKey={session.id}
+          focusPoints={focusPoints}
+          focusKey={focus.key}
           onNotice={setNotice}
           onSelect={select}
           onMove={(latitude, longitude) =>
@@ -413,7 +423,9 @@ export function TrackingSessionDetail({
                 busy={busy}
                 canEdit={!readOnly}
                 disabledReason={dirty ? 'Save or undo point changes first.' : null}
+                initialRange={initialStretch}
                 onApply={changeModes}
+                onFocus={(ids) => setFocus((current) => ({ ids, key: current.key + 1 }))}
                 onHighlight={setHighlight}
                 samples={draft}
                 selectedPointId={selectedId}

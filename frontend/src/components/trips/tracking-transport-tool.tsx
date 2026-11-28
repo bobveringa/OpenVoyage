@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronsDown, Scissors, UserRound } from 'lucide-react'
 
 import type { TrackSample, TravelMode } from '@/api/client'
@@ -37,17 +37,23 @@ export function TrackingTransportTool({
   canEdit,
   disabledReason,
   busy,
+  initialRange = null,
   onHighlight,
+  onFocus,
   onApply,
 }: {
   samples: readonly TrackSample[]
-  /** The point picked on the map, for "Change mode from here". */
+  /** The point picked on the map, for "Split from point". */
   selectedPointId: string
   canEdit: boolean
   /** Why changes can't be made right now, if they can't. */
   disabledReason: string | null
   busy: boolean
+  /** A stretch to start with selected, e.g. one picked on the travel map. */
+  initialRange?: { afterSampleId: string; toSampleId: string } | null
   onHighlight: (sampleIds: readonly string[] | null) => void
+  /** Selected stretches: the map zooms to them. */
+  onFocus: (sampleIds: readonly string[]) => void
   onApply: (range: ModeRange, travelMode: TravelMode | null) => Promise<void>
 }) {
   const { preference } = useClockFormat()
@@ -57,8 +63,19 @@ export function TrackingTransportTool({
   const multiDay = samples.length > 1
     && new Date(samples[0]!.recorded_at).toDateString() !== new Date(samples[samples.length - 1]!.recorded_at).toDateString()
   const timeFormat = multiDay ? { dateStyle: 'short', timeStyle: 'short' } as const : { timeStyle: 'short' } as const
-  const [selection, setSelection] = useState<{ anchor: string; first: string; last: string } | null>(null)
+  const [selection, setSelection] = useState<{ anchor: string; first: string; last: string } | null>(() => {
+    if (!initialRange) return null
+    // The listed stretches that overlap the hops after `afterSampleId` up to `toSampleId`.
+    const position = new Map(samples.map((sample, index) => [sample.id, index]))
+    const from = (position.get(initialRange.afterSampleId) ?? -2) + 1
+    const to = position.get(initialRange.toSampleId) ?? -1
+    const overlapping = listed.filter((run) =>
+      (position.get(run.lastId) ?? -1) >= from && (position.get(run.firstId) ?? Infinity) <= to)
+    if (!overlapping.length) return null
+    return { anchor: overlapping[0]!.firstId, first: overlapping[0]!.firstId, last: overlapping[overlapping.length - 1]!.firstId }
+  })
   const [splitting, setSplitting] = useState(false)
+  const list = useRef<HTMLUListElement>(null)
 
   const indexOf = (run: ModeRun | undefined) => (run ? listed.findIndex((item) => item.firstId === run.firstId) : -1)
   const firstIndex = selection ? listed.findIndex((run) => run.firstId === selection.first) : -1
@@ -69,6 +86,20 @@ export function TrackingTransportTool({
   const locked = !canEdit || busy || disabledReason !== null
 
   const highlightRuns = (items: readonly ModeRun[]) => onHighlight(items.length ? items.flatMap((run) => run.sampleIds) : null)
+  const focusRuns = (items: readonly ModeRun[]) => {
+    highlightRuns(items)
+    if (items.length) onFocus(items.flatMap((run) => run.sampleIds))
+  }
+
+  // A stretch handed over from the map: show it selected, in view.
+  const opened = useRef(false)
+  useEffect(() => {
+    if (opened.current || !selectedRuns.length) return
+    opened.current = true
+    focusRuns(selectedRuns)
+    list.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the stretch opened with the tool
+  }, [selectedRuns.length])
 
   const select = (run: ModeRun, extend: boolean) => {
     setSplitting(false)
@@ -78,11 +109,11 @@ export function TrackingTransportTool({
       const [from, to] = anchor <= index ? [anchor, index] : [index, anchor]
       const next = { anchor: selection.anchor, first: listed[from]!.firstId, last: listed[to]!.firstId }
       setSelection(next)
-      highlightRuns(listed.slice(from, to + 1))
+      focusRuns(listed.slice(from, to + 1))
       return
     }
     setSelection({ anchor: run.firstId, first: run.firstId, last: run.firstId })
-    highlightRuns([run])
+    focusRuns([run])
   }
 
   const apply = async (travelMode: TravelMode | null) => {
@@ -107,7 +138,7 @@ export function TrackingTransportTool({
         <span className="text-xs text-muted-foreground">{listed.length} stretch{listed.length === 1 ? '' : 'es'}</span>
       </div>
       {disabledReason ? <p className="text-sm text-muted-foreground" role="status">{disabledReason}</p> : null}
-      <ul aria-label="Transport stretches" className="max-h-72 divide-y divide-border overflow-auto rounded-xl border border-border">
+      <ul aria-label="Transport stretches" ref={list} className="max-h-72 divide-y divide-border overflow-auto rounded-xl border border-border">
         {listed.map((run) => {
           const Icon = getTravelModeIcon(run.travelMode)
           const selected = selectedRuns.includes(run)
@@ -151,31 +182,37 @@ export function TrackingTransportTool({
       {canEdit ? (
         <div className="grid grid-cols-2 gap-2">
           <Button
-            className="min-h-11 px-2 text-xs"
+            className="min-h-11 px-3 text-sm"
             disabled={locked || !nextRun}
             onClick={() => nextRun && select(nextRun, true)}
+            title="Add the next stretch to the selection"
             type="button"
             variant="outline"
           >
-            <ChevronsDown aria-hidden="true" className="size-4" />Extend to next stretch
+            <ChevronsDown aria-hidden="true" className="size-4 shrink-0" />Extend to next
           </Button>
           <Button
-            className="min-h-11 px-2 text-xs"
+            className="min-h-11 px-3 text-sm"
             disabled={locked || !splitStart}
             onClick={() => {
               setSelection(null)
               setSplitting(true)
-              if (pointRun && splitStart) onHighlight(pointRun.sampleIds.slice(pointRun.sampleIds.indexOf(splitStart)))
+              if (pointRun && splitStart) {
+                const rest = pointRun.sampleIds.slice(pointRun.sampleIds.indexOf(splitStart) - 1)
+                onHighlight(rest)
+                onFocus(rest)
+              }
             }}
+            title="Change the mode from the point picked on the map to the end of its stretch"
             type="button"
             variant="outline"
           >
-            <Scissors aria-hidden="true" className="size-4" />Change mode from here
+            <Scissors aria-hidden="true" className="size-4 shrink-0" />Split from point
           </Button>
         </div>
       ) : null}
       {canEdit && !splitStart ? (
-        <p className="text-xs text-muted-foreground">Pick a point on the map to change the mode from there on. Shift-click rows to select several.</p>
+        <p className="text-xs text-muted-foreground">Pick a point on the map to split from there. Shift-click rows to select several.</p>
       ) : null}
       {pickerOpen ? (
         <div className="space-y-2 rounded-xl border border-border p-3">

@@ -43,6 +43,10 @@ test('a member corrects a stretch from its badge', async ({ page }) => {
   await car.click()
   const dialog = page.getByRole('dialog', { name: 'Change transport' })
   await expect(dialog).toBeVisible()
+  // The stretch being changed is highlighted on the map, and named.
+  await expect(page.locator('path.trip-map-mode-highlight')).not.toHaveCount(0)
+  await expect(dialog).toContainText('Car')
+  await expect(dialog).toContainText('km highlighted')
   await page.screenshot({ path: test.info().outputPath('map-correction.png') })
   await dialog.getByRole('button', { name: 'Train', exact: true }).click()
   // The run spans the post, so the range runs from the first segment's start
@@ -54,9 +58,12 @@ test('a member corrects a stretch from its badge', async ({ page }) => {
   await expect(page.locator('.trip-map-mode-badge[data-travel-mode="TRAIN"]')).toBeVisible()
   await expect(page.locator('.trip-map-mode-badge[data-travel-mode="CAR"]')).toHaveCount(0)
 
+  await expect(page.locator('path.trip-map-mode-highlight')).toHaveCount(0)
+
   await page.locator('.trip-map-mode-badge[data-travel-mode="TRAIN"]').click()
-  await dialog.getByRole('button', { name: 'Open in editor' }).click()
-  await expect(page.getByTestId('opened')).toHaveText('session-1')
+  await dialog.getByRole('button', { name: 'Open this stretch in the editor' }).click()
+  await expect(page.getByTestId('opened')).toHaveText(JSON.stringify({ sessionId: 'session-1', afterSampleId: 's3', toSampleId: 's12' }))
+  await expect(page.locator('path.trip-map-mode-highlight')).toHaveCount(0)
 })
 
 test('a refused correction keeps the old icon and says why', async ({ page }) => {

@@ -9,7 +9,7 @@ import {
   shiftWorldCoordinate,
   shiftWorldRoute,
 } from '@/lib/map-world-copies'
-import { Compass, MapPin, X } from 'lucide-react'
+import { Compass, MapPin, SquarePen, X } from 'lucide-react'
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { PlanningSessionContext } from './planning-session'
 import { airportTransferLabel, getAirportTransfers, type AirportTransfer } from './airport-transfers'
@@ -379,12 +379,15 @@ export function TripLeafletMap({
   const gpsPostCandidatesRef = useRef(gpsPostCandidates)
   const routeEndpointLayerRef = useRef<RepeatedWorldLayer | null>(null)
   const modeBadgeLayerRef = useRef<RepeatedWorldLayer | null>(null)
+  const modeHighlightLayerRef = useRef<RepeatedWorldLayer | null>(null)
   const modeEditing = useContext(TravelModeEditContext)
   const modeEditingRef = useRef(modeEditing)
   modeEditingRef.current = modeEditing
   const [modeEditor, setModeEditor] = useState<{
     run: ModeBadgeRun
     point: { x: number; y: number }
+    /** The stretch's box on screen, which the popover keeps clear of. */
+    box: { left: number; top: number; right: number; bottom: number }
     busy: boolean
     error: string | null
   } | null>(null)
@@ -477,6 +480,9 @@ export function TripLeafletMap({
     gpsPostCandidateLayerRef.current = new RepeatedWorldLayer(map)
     routeEndpointLayerRef.current = new RepeatedWorldLayer(map)
     modeBadgeLayerRef.current = new RepeatedWorldLayer(map)
+    // Above every route line, below the markers.
+    map.createPane('trip-map-mode-highlight').style.zIndex = '450'
+    modeHighlightLayerRef.current = new RepeatedWorldLayer(map)
 
     const resizeObserver = new ResizeObserver(() => map.invalidateSize({ animate: false }))
     resizeObserver.observe(container)
@@ -495,6 +501,7 @@ export function TripLeafletMap({
       mapRef.current = null
       routeEndpointLayerRef.current = null
       modeBadgeLayerRef.current = null
+      modeHighlightLayerRef.current = null
       postMarkerLayerRef.current = null
       gpsPostCandidateLayerRef.current = null
       routeLayerRef.current = null
@@ -636,9 +643,17 @@ export function TripLeafletMap({
     const badgeLayer = modeBadgeLayerRef.current
     if (!map || !badgeLayer) return
     const openEditor = canEditModes
-      ? (run: ModeBadgeRun, coordinate: L.LatLngTuple) => setModeEditor({
-          run, point: map.latLngToContainerPoint(coordinate), busy: false, error: null,
-        })
+      ? (run: ModeBadgeRun, coordinate: L.LatLngTuple) => {
+          const point = map.latLngToContainerPoint(coordinate)
+          // The run is drawn near the badge's world copy.
+          const shift = coordinate[1] - nearestWorldCoordinate([coordinate[0], coordinate[1]], run.coordinates[0]![1])[1]
+          const points = run.coordinates.map(([lat, lon]) => map.latLngToContainerPoint([lat, lon + shift]))
+          const box = {
+            left: Math.min(...points.map((item) => item.x)), right: Math.max(...points.map((item) => item.x)),
+            top: Math.min(...points.map((item) => item.y)), bottom: Math.max(...points.map((item) => item.y)),
+          }
+          setModeEditor({ run, point, box, busy: false, error: null })
+        }
       : undefined
     const renderBadges = () => badgeLayer.render((layer, offset) => {
       if (routeMode !== 'travel-timeline') return
@@ -654,6 +669,36 @@ export function TripLeafletMap({
       map.off('movestart zoomstart', closeEditor)
     }
   }, [routeKey, routeMode, showZoomControls, mobilePickerStopId, canEditModes])
+
+  // The stretch the picker changes, drawn over the route while it is open.
+  const highlightedRun = modeEditor?.run ?? null
+  useEffect(() => {
+    const layer = modeHighlightLayerRef.current
+    if (!layer) return
+    layer.render((group, offset) => {
+      if (!highlightedRun) return
+      const coordinates = shiftWorldRoute(highlightedRun.coordinates.map(([lat, lon]) => [lat, lon] as L.LatLngTuple), offset)
+      L.polyline(coordinates, {
+        className: 'trip-map-mode-highlight-halo',
+        pane: 'trip-map-mode-highlight',
+        color: getThemeColor('--card', '#FFFFFF'),
+        interactive: false,
+        lineCap: 'round',
+        lineJoin: 'round',
+        opacity: 0.95,
+        weight: 12,
+      }).addTo(group)
+      L.polyline(coordinates, {
+        className: 'trip-map-mode-highlight',
+        pane: 'trip-map-mode-highlight',
+        color: getThemeColor('--chart-2', '#D99A2B'),
+        interactive: false,
+        lineCap: 'round',
+        lineJoin: 'round',
+        weight: 6,
+      }).addTo(group)
+    })
+  }, [highlightedRun])
 
   const stopPinKey = JSON.stringify(stops.map((stop) => [stop.id, stop.title, stop.notes, ...getStopCoordinates(stop)]))
   const stayPinKey = JSON.stringify(stayPins)
@@ -889,35 +934,38 @@ export function TripLeafletMap({
       {modeEditor && modeEditing ? (
         <div
           aria-label="Change transport"
-          className="absolute z-[900] max-h-[calc(100%-1rem)] w-[22rem] max-w-[calc(100%-1rem)] space-y-2 overflow-y-auto rounded-2xl border border-border bg-card p-3 text-sm shadow-soft"
+          className="absolute z-[900] w-[17.5rem] max-w-[calc(100%-1rem)] space-y-2.5 rounded-2xl border border-border bg-card p-3 text-sm shadow-soft"
           onKeyDown={(event) => { if (event.key === 'Escape') setModeEditor(null) }}
           role="dialog"
-          style={{
-            left: Math.max(8, Math.min(modeEditor.point.x - 176, (mapContainerRef.current?.clientWidth ?? 0) - 360)),
-            // Open away from the nearer edge, so the badge stays visible.
-            ...(modeEditor.point.y > (mapContainerRef.current?.clientHeight ?? 0) / 2
-              ? { bottom: Math.max(8, (mapContainerRef.current?.clientHeight ?? 0) - modeEditor.point.y + 18) }
-              : { top: Math.max(8, modeEditor.point.y + 18) }),
-          }}
+          style={modeEditorPosition(modeEditor, mapContainerRef.current)}
         >
           <div className="flex items-center justify-between gap-2">
-            <p className="font-medium">Change transport</p>
-            <Button aria-label="Close" className="size-8" onClick={() => setModeEditor(null)} size="icon" type="button" variant="ghost">
+            <p className="min-w-0 truncate">
+              <span className="font-medium">{getTravelModeLabel(modeEditor.run.travelMode)}</span>
+              <span className="text-muted-foreground"> · {formatRunDistance(modeEditor.run)} highlighted</span>
+            </p>
+            <Button aria-label="Close" className="size-7 shrink-0" onClick={() => setModeEditor(null)} size="icon" type="button" variant="ghost">
               <X aria-hidden="true" className="size-4" />
             </Button>
           </div>
-          <TravelModePicker columns={3} disabled={modeEditor.busy} onPick={(travelMode) => void pickMode(travelMode)} />
+          <TravelModePicker
+            disabled={modeEditor.busy}
+            label="Change transport to"
+            onPick={(travelMode) => void pickMode(travelMode)}
+            variant="icons"
+          />
           {modeEditor.error ? <p className="text-xs text-destructive" role="alert">{modeEditor.error}</p> : null}
           <button
-            className="text-xs font-medium text-primary underline-offset-2 hover:underline"
+            className="inline-flex items-center gap-1 text-xs font-medium text-primary underline-offset-2 hover:underline"
             onClick={() => {
-              const sessionId = modeEditor.run.edit?.sessionId
+              const edit = modeEditor.run.edit
               setModeEditor(null)
-              if (sessionId) modeEditingRef.current?.openRecording(sessionId)
+              if (edit) modeEditingRef.current?.openRecording(edit)
             }}
             type="button"
           >
-            Open in editor
+            <SquarePen aria-hidden="true" className="size-3.5" />
+            Open this stretch in the editor
           </button>
         </div>
       ) : null}
@@ -1124,6 +1172,39 @@ function renderRouteEndpointMarker(
     }),
     zIndexOffset: 1500,
   }).addTo(layer)
+}
+
+const MODE_EDITOR_SIZE = { width: 280, height: 160 }
+
+/** Beside the highlighted stretch if there is room, else above or below its badge. */
+function modeEditorPosition(
+  editor: { point: { x: number; y: number }; box: { left: number; top: number; right: number; bottom: number } },
+  container: HTMLElement | null,
+): { left: number; top: number } {
+  const width = container?.clientWidth ?? 0
+  const height = container?.clientHeight ?? 0
+  const { width: w, height: h } = MODE_EDITOR_SIZE
+  const gap = 16
+  const clampTop = (top: number) => Math.max(8, Math.min(top, height - h - 8))
+  const clampLeft = (left: number) => Math.max(8, Math.min(left, width - w - 8))
+  const { box, point } = editor
+  if (box.right + gap + w <= width - 8) return { left: box.right + gap, top: clampTop(point.y - h / 2) }
+  if (box.left - gap - w >= 8) return { left: box.left - gap - w, top: clampTop(point.y - h / 2) }
+  if (box.bottom + gap + h <= height - 8) return { left: clampLeft(point.x - w / 2), top: box.bottom + gap }
+  if (box.top - gap - h >= 8) return { left: clampLeft(point.x - w / 2), top: box.top - gap - h }
+  // The stretch fills the view: keep at least the badge itself clear.
+  return point.y > height / 2
+    ? { left: clampLeft(point.x - w / 2), top: Math.max(8, point.y - 18 - h) }
+    : { left: clampLeft(point.x - w / 2), top: Math.min(height - h - 8, point.y + 18) }
+}
+
+function formatRunDistance(run: ModeBadgeRun) {
+  let meters = 0
+  for (const [index, coordinate] of run.coordinates.slice(1).entries()) {
+    const previous = run.coordinates[index]!
+    meters += L.latLng(previous[0], previous[1]).distanceTo(L.latLng(coordinate[0], coordinate[1]))
+  }
+  return meters >= 1000 ? `${(meters / 1000).toFixed(meters >= 10_000 ? 0 : 1)} km` : `${Math.round(meters)} m`
 }
 
 /** One transport-mode badge per run of GPS route, placed for the current zoom. */

@@ -33,6 +33,9 @@ type Props = {
   insertion?: [TrackSample, TrackSample] | null
   disabled?: boolean
   fitKey?: string
+  /** Points to zoom to whenever `focusKey` changes. */
+  focusPoints?: readonly TrackSample[]
+  focusKey?: number
   onSelect?: (id: string) => void
   onMove?: (lat: number, lon: number) => void
   onInsert?: (lat: number, lon: number) => void
@@ -318,6 +321,15 @@ export function TrackingSessionMap(props: Props) {
       padding: [36, 36],
     })
   }, [props.fitKey, props.selectedSessionId])
+  const focusPointsRef = useRef(props.focusPoints)
+  focusPointsRef.current = props.focusPoints
+  useEffect(() => {
+    const map = mapRef.current
+    const points = focusPointsRef.current
+    if (!map || !props.focusKey || !points?.length) return
+    const bounds = L.latLngBounds(points.map(coordinates))
+    map.flyToBounds(bounds, { duration: 0.5, maxZoom: 16, padding: [48, 48] })
+  }, [props.focusKey])
   // Keep this className stable: Leaflet adds its own classes to this node.
   // Resize the parent instead so React does not overwrite those classes.
   return (

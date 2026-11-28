@@ -41,8 +41,8 @@ type TrackingManagementPanelProps = {
   accessToken: string
   canManageLiveSharing: boolean
   onTrackingChanged: () => void
-  /** A recording to open in the editor straight away ("Open in editor" on the map). */
-  openSessionId?: string | null
+  /** A stretch to open in the editor straight away ("Open in editor" on the map). */
+  openStretch?: { sessionId: string; afterSampleId: string; toSampleId: string; request: number } | null
   tripId: string
   tripTitle: string
 }
@@ -181,7 +181,7 @@ export function TrackingManagementPanel({
   accessToken,
   canManageLiveSharing,
   onTrackingChanged,
-  openSessionId = null,
+  openStretch = null,
   tripId,
   tripTitle,
 }: TrackingManagementPanelProps) {
@@ -309,14 +309,16 @@ export function TrackingManagementPanel({
       setIsBusy(false)
     }
   }
-  const openedFromMap = useRef<string | null>(null)
+  const openedFromMap = useRef<number | null>(null)
+  const [stretch, setStretch] = useState<{ afterSampleId: string; toSampleId: string } | null>(null)
   useEffect(() => {
-    if (!openSessionId || openedFromMap.current === openSessionId) return
-    if (!sessions.some((session) => session.id === openSessionId)) return
-    openedFromMap.current = openSessionId
-    void openSession(openSessionId)
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per requested recording
-  }, [openSessionId, sessions])
+    if (!openStretch || openedFromMap.current === openStretch.request) return
+    if (!sessions.some((session) => session.id === openStretch.sessionId)) return
+    openedFromMap.current = openStretch.request
+    setStretch({ afterSampleId: openStretch.afterSampleId, toSampleId: openStretch.toSampleId })
+    void openSession(openStretch.sessionId)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request from the map
+  }, [openStretch, sessions])
   const selectedSession = sessions.find((s) => s.id === selectedSessionId)
 
   const isLiveLocationPending = isLoading || isUpdatingLiveSharing
@@ -330,7 +332,11 @@ export function TrackingManagementPanel({
         session={selectedSession}
         initial={points[selectedSession.id]}
         sessions={sessions}
-        onBack={() => setSelectedSessionId(null)}
+        initialStretch={stretch}
+        onBack={() => {
+          setStretch(null)
+          setSelectedSessionId(null)
+        }}
         onSaved={async () => {
           await loadOverview()
           onTrackingChanged()

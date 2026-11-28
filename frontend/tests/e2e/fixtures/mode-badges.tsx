@@ -61,7 +61,7 @@ export function Preview() {
           // What a refetched timeline would show.
           if (edit.afterSampleId === 's3') setModes((current) => ({ ...current, car: travelMode ?? 'CAR' }))
         },
-        openRecording: setOpened,
+        openRecording: (edit) => setOpened(JSON.stringify(edit)),
       }}>{map}</TravelModeEditContext>
     ) : map}
   </main>
