@@ -28,6 +28,8 @@ const waypoints: [number, number][][] = [
   [[2.1734, 41.3851], [2.82, 41.98], [2.9, 42.7], [3, 43.18], [1.43, 43.61], [1.45, 44.45], [1.25, 45.85], [2.04, 47.08], [2.3522, 48.8566]],
 ]
 const geometries = waypoints.map((coordinates) => ({ type: 'LineString' as const, coordinates }))
+// Mixed modes give each recorded leg its own badge on the map.
+const travelModes = ['TRAIN', 'CAR', 'CAR', 'CAR'] as const
 
 const overview: RouteOverview = {
   trip_id: tripId,
@@ -40,7 +42,7 @@ const overview: RouteOverview = {
       from: { type: 'STOP', stop_id: from.id },
       to: { type: 'STOP', stop_id: to.id },
       route: { type: 'SIMPLE', geometry },
-      segments: [{ intent: { travel_mode: 'CAR' }, from_endpoint: from, to_endpoint: to, geometry, route_state: 'READY' }],
+      segments: [{ intent: { travel_mode: travelModes[index] }, from_endpoint: from, to_endpoint: to, geometry, route_state: 'READY' }],
     }
   }),
 }
@@ -89,7 +91,7 @@ const timeline: PostTimeline = {
     route_after: index < stories.length - 1 ? {
       duration_seconds: index === 0 ? 11_400 : 20_100,
       segments: [{
-        geometry: geometries[index], travel_mode: 'CAR',
+        geometry: geometries[index], travel_mode: travelModes[index],
         source: 'MOBILE_GPS', visible_to_members_only: false,
       }],
     } : null,
@@ -111,7 +113,7 @@ const itinerary: Itinerary = {
     duration_seconds: null, duration_scope: null,
     route: { ...connection.route, duration_seconds: null, distance_meters: null },
     segments: connection.segments.map((segment) => ({
-      ...segment, id: `${connection.id}-drive`, input_version: 1, mode_source: 'USER',
+      ...segment, id: `${connection.id}-segment`, input_version: 1, mode_source: 'USER',
       intent: { ...segment.intent, notes: '', mode_selected: true, route_option: 0 },
     })),
   })),
