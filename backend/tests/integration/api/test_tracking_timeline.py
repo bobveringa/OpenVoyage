@@ -102,26 +102,56 @@ def _upload(
     session_id,
     points: list[tuple[int, float, float, str]],
 ) -> None:
-    """Upload ``(offset_seconds, latitude, longitude, travel_mode)`` points."""
+    """Upload ``(offset_seconds, latitude, longitude, travel_mode)`` points.
+
+    Uploads carry no mode; a mode other than UNKNOWN is then set as a person
+    would, through the range endpoint.
+    """
+    ids = [uuid.uuid4() for _ in points]
     response = client.post(
         f'{api_prefix}/trips/{trip_id}/tracking/sessions/{session_id}/samples/batch',
         headers=_auth_headers(user),
         json={
             'samples': [
                 {
-                    'id': str(uuid.uuid4()),
+                    'id': str(sample_id),
                     'recorded_at': _iso(START + timedelta(seconds=offset)),
                     'latitude': latitude,
                     'longitude': longitude,
                     'accuracy_meters': None,
-                    'travel_mode': mode,
                 }
-                for offset, latitude, longitude, mode in points
+                for sample_id, (offset, latitude, longitude, _) in zip(ids, points, strict=True)
             ]
         },
     )
     assert response.status_code == 200, response.text
     assert response.json()['accepted_samples'] == len(points)
+    _set_modes(
+        client, api_prefix, trip_id, user, session_id,
+        [(sample_id, point[3]) for sample_id, point in zip(ids, points, strict=True)],
+    )
+
+
+def _set_modes(client, api_prefix, trip_id, user, session_id, ids_and_modes) -> None:
+    """Give samples a USER mode the way a person does, one run at a time."""
+    start = 0
+    while start < len(ids_and_modes):
+        mode = ids_and_modes[start][1]
+        end = start
+        while end + 1 < len(ids_and_modes) and ids_and_modes[end + 1][1] == mode:
+            end += 1
+        if mode != 'UNKNOWN':
+            response = client.patch(
+                f'{api_prefix}/trips/{trip_id}/tracking/sessions/{session_id}/travel-mode',
+                headers=_auth_headers(user),
+                json={
+                    'from_sample_id': str(ids_and_modes[start][0]),
+                    'to_sample_id': str(ids_and_modes[end][0]),
+                    'travel_mode': mode,
+                },
+            )
+            assert response.status_code == 200, response.text
+        start = end + 1
 
 
 def _open_session(client, api_prefix, *, trip_id, user, started_at=START):
@@ -510,9 +540,10 @@ def test_gps_points_become_anchors_and_split_by_mode(
     segments = body['entries'][0]['route_after']['segments']
 
     # post A -> p0 -> p1 use p1's mode chain; the change happens at p1, whose
-    # coordinate is shared by both adjacent segments.
-    assert _modes(segments) == ['WALK', 'TRAIN']
-    walk, train = _coordinates(segments)
+    # coordinate is shared by both adjacent segments. Post B is long after the
+    # last fix, so the line into it says nothing about how it was travelled.
+    assert _modes(segments) == ['WALK', 'TRAIN', 'UNKNOWN']
+    walk, train, _ = _coordinates(segments)
     assert walk[-1] == train[0]
     # Every coordinate is a real post or GPS coordinate.
     assert [52.00, 5.00] not in walk  # stored as (lon, lat)
@@ -608,7 +639,7 @@ def test_opening_route_reaches_the_first_post_for_every_reader(
         user=owner,
         place=place,
         title='First',
-        occurred_at=START + timedelta(hours=1),
+        occurred_at=START + timedelta(minutes=30),
     )
 
     anonymous = _timeline(client, api_prefix, trip.id)
@@ -1098,7 +1129,7 @@ def test_session_boundaries_are_not_map_anchors(
         user=owner,
         place=place,
         title='B',
-        occurred_at=START + timedelta(hours=4),
+        occurred_at=START + timedelta(hours=2, minutes=20),
     )
 
     first = uuid.uuid4()
@@ -1379,7 +1410,7 @@ def test_members_can_edit_modes_and_the_timeline_follows(
         trip_id=trip.id,
         user=owner,
         session_id=session_id,
-        points=[(3_600, 52.0, 5.0, 'UNKNOWN')],
+        points=[(6_600, 52.0, 5.0, 'UNKNOWN')],
     )
 
     stored = client.get(
@@ -1389,14 +1420,19 @@ def test_members_can_edit_modes_and_the_timeline_follows(
 
     # A member edits a point the owner recorded.
     updated = client.patch(
-        f'{api_prefix}/trips/{trip.id}/tracking/samples/travel-mode',
+        f'{api_prefix}/trips/{trip.id}/tracking/sessions/{session_id}/travel-mode',
         headers=_auth_headers(member),
         json={
-            'sample_ids': [stored[0]['id']],
+            'from_sample_id': stored[0]['id'],
+            'to_sample_id': stored[0]['id'],
             'travel_mode': 'MOTORCYCLE',
         },
     )
-    assert updated.json() == {'updated_count': 1}
+    assert updated.json() == {
+        'changed': [
+            {'id': stored[0]['id'], 'travel_mode': 'MOTORCYCLE', 'travel_mode_source': 'USER'}
+        ]
+    }
 
     body = _timeline(client, api_prefix, trip.id).json()
     assert _modes(body['entries'][0]['route_after']['segments']) == ['MOTORCYCLE']

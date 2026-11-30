@@ -429,6 +429,10 @@ public class TrackingPlugin extends Plugin {
             TrackingService.EXTRA_SMART_PRECISION,
             call.getInt("smartPrecision", 3)
         );
+        intent.putExtra(
+            TrackingService.EXTRA_ACTIVITY_HINTS,
+            call.getBoolean("activityHints", false)
+        );
         return intent;
     }
 

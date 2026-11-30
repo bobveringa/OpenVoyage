@@ -28,6 +28,9 @@ createRoot(document.getElementById('root')!).render(
             tripId="trip"
             tripTitle="Test trip"
             onTrackingChanged={() => {}}
+            openStretch={new URLSearchParams(location.search).has('stretch')
+              ? { sessionId: 'session', afterSampleId: 'point-2', toSampleId: 'point-4', request: 1 }
+              : null}
           />
         </main>
       </PublicSettingsContext.Provider>

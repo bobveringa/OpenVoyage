@@ -73,6 +73,7 @@ test('GPS endpoint, candidates and posts repeat and retain their actions', async
   for (const direction of ['East one world', 'West one world', 'West one world']) {
     await page.getByRole('button', { name: direction, exact: true }).click()
     await visibleCopy(page.locator('.trip-map-route-endpoint'))
+    await visibleCopy(page.locator('.trip-map-mode-badge[data-travel-mode="WALK"]'))
     const candidate = await visibleCopy(page.getByRole('button', { name: 'Create post from GPS point' }))
     await candidate.click()
     await expect(page.getByTestId('selected')).toHaveText('candidate')
@@ -82,6 +83,7 @@ test('GPS endpoint, candidates and posts repeat and retain their actions', async
   await page.getByRole('button', { name: 'Toggle timeline' }).click()
   await expect(page.locator('.trip-map-post-bubble')).toHaveCount(0)
   await expect(page.locator('.trip-map-route-endpoint')).toHaveCount(0)
+  await expect(page.locator('.trip-map-mode-badge')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Create post from GPS point' })).toHaveCount(0)
 })
 

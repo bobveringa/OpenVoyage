@@ -196,6 +196,33 @@
     background: transparent;
   }
 
+  /* Transport mode of a stretch of GPS route. */
+  .trip-map-mode-badge {
+    display: grid;
+    width: 24px;
+    height: 24px;
+    box-sizing: border-box;
+    place-items: center;
+    border: 2px solid var(--primary);
+    border-radius: 9999px;
+    background: var(--card);
+    color: var(--foreground);
+    box-shadow: 0 3px 8px -4px color-mix(in srgb, var(--foreground) 45%, transparent);
+  }
+
+  .trip-map-mode-badge[data-members-only="true"] {
+    border-color: var(--chart-4);
+  }
+
+  .trip-map-mode-badge[data-editable="true"] {
+    cursor: pointer;
+  }
+
+  .trip-map-mode-badge[data-editable="true"]:hover,
+  .trip-map-mode-badge[data-editable="true"]:focus-visible {
+    outline: 3px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  }
+
   /* The final GPS point after the latest visible post. */
   .trip-map-route-endpoint {
     display: block;

@@ -31,6 +31,7 @@ def point(latitude=0, longitude=0, seconds=0):
         recorded_at=datetime(2026, 1, 1, tzinfo=timezone.utc)
         + timedelta(seconds=seconds),
         travel_mode=TravelMode.WALK,
+        travel_mode_source='USER',
     )
 
 
@@ -63,7 +64,6 @@ def replacement(p, **changes):
             id=p.id,
             latitude=p.latitude,
             longitude=p.longitude,
-            travel_mode=p.travel_mode,
         )
         | changes
     )
@@ -110,7 +110,6 @@ def test_insert_circle_and_interpolated_time(editor, latitude, accepted):
     insert = dict(
         latitude=latitude,
         longitude=0.002,
-        travel_mode='WALK',
     )
     if accepted:
         apply(editor, [a, b], [replacement(a), insert, replacement(b)])
@@ -125,7 +124,7 @@ def test_insert_circle_and_interpolated_time(editor, latitude, accepted):
 
 def test_insert_requires_existing_points_on_both_sides(editor):
     existing = point()
-    insert = dict(latitude=0, longitude=0, travel_mode='WALK')
+    insert = dict(latitude=0, longitude=0)
     with pytest.raises(TrackingSessionConflictError, match='between'):
         apply(editor, [existing], [insert, replacement(existing)])
 
@@ -140,7 +139,7 @@ def test_ordered_replacement_deletes_omitted_points(editor):
 
 def test_multiple_insertions_get_ordered_interpolated_times(editor):
     first, last = point(), point(seconds=60)
-    inserted = dict(latitude=0, longitude=0, travel_mode='WALK')
+    inserted = dict(latitude=0, longitude=0)
 
     apply(
         editor,
@@ -199,3 +198,20 @@ def test_offline_end_retry_cannot_extend_remote_stop(editor):
     assert result.session.ended_at == end
     editor._require_session_controller.assert_called_once_with(session, user_id)
     editor.db.commit.assert_not_called()
+
+
+def test_inserted_points_take_the_mode_and_source_before_them(editor):
+    first, last = point(), point(longitude=0.004, seconds=60)
+    first.travel_mode, first.travel_mode_source = TravelMode.TRAIN, 'USER'
+    last.travel_mode, last.travel_mode_source = TravelMode.WALK, 'AUTO'
+
+    apply(
+        editor,
+        [first, last],
+        [replacement(first), dict(latitude=0, longitude=0.002), replacement(last)],
+    )
+
+    added = editor.db.add_all.call_args.args[0][0]
+    assert (added.travel_mode, added.travel_mode_source) == (TravelMode.TRAIN, 'USER')
+    # Existing rows keep their own mode and source.
+    assert (last.travel_mode, last.travel_mode_source) == (TravelMode.WALK, 'AUTO')

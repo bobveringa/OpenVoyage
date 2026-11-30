@@ -1,6 +1,5 @@
 import { createContext } from 'react'
 
-import type { TravelMode } from '@/api/client'
 import type { AdaptiveDecision } from '@/tracking/adaptive'
 import type { QueueStats } from '@/tracking/sample-queue'
 import type { TrackingSettings } from '@/tracking/tracking-settings'
@@ -39,6 +38,9 @@ export type TrackingContextValue = {
   syncMessage?: string | null
   // Native uploads: one explicit attempt may use mobile data despite Wi-Fi-only.
   syncNow?: () => Promise<void>
+  // Native: removes a recording that can no longer sync (deleted on the
+  // server, for one) from this device, with any points it still holds.
+  deleteFromDevice?: () => Promise<void>
   wifiOnlyUpload?: boolean
   totalQueuedCount?: number
   retentionWarning?: string | null
@@ -71,10 +73,6 @@ export type TrackingContextValue = {
   // starts. Distinct from clockSkewWarningSeconds, which reports correction
   // actually failing mid-recording.
   clockSkewNoticeSeconds: number | null
-  // The travel mode new samples are being stamped with right now (U2) — a
-  // property of this recording, not a device setting. 'UNKNOWN' whenever
-  // nothing is recording or the user hasn't picked one.
-  currentTravelMode: TravelMode
   startTracking: (input: StartTrackingInput) => Promise<void>
   stopTracking: () => Promise<void>
   // Settings just saved from the settings page (B8). Applies immediately to
@@ -82,11 +80,6 @@ export type TrackingContextValue = {
   // genuinely changed, pushes it to the native service — rather than only
   // taking effect on the next recording.
   notifySettingsChanged: (settings: TrackingSettings) => void
-  // U2: changes the travel mode for samples enqueued from this point on in
-  // the active recording. Never rewrites samples already queued — use the
-  // trip's bulk sample-mode editor for corrections. A no-op when nothing is
-  // recording.
-  setTravelMode: (mode: TravelMode) => Promise<void>
 }
 
 export const TrackingContext = createContext<TrackingContextValue | null>(null)

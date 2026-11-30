@@ -2,8 +2,9 @@
 An open source self-hosted travel planner and travel blog, for you and the people
 **you** choose to share it with.
 
-<p align="center">
-  <a href="images/openvoyage-example.webp"><img src="images/openvoyage-example.webp" width="100%" alt="OpenVoyage on desktop and mobile, with travel photos beside the Lisbon-to-Paris route." /></a>
+<p>
+  <a href="images/openvoyage-example.webp">
+    <img src="images/openvoyage-example.webp" width="100%" alt="OpenVoyage on desktop and mobile, with travel photos beside the Lisbon-to-Paris route." /></a>
 </p>
 
 <p align="center">

@@ -31,7 +31,6 @@ def _sample(
     offset_seconds: int,
     latitude: float = 51.5,
     longitude: float = 5.5,
-    travel_mode: str = 'UNKNOWN',
     sample_id: uuid.UUID | None = None,
     speed_mps: float | None = None,
     heading_degrees: float | None = None,
@@ -46,7 +45,6 @@ def _sample(
         'speed_mps': speed_mps,
         'heading_degrees': heading_degrees,
         'altitude_meters': altitude_meters,
-        'travel_mode': travel_mode,
     }
 
 
@@ -105,11 +103,24 @@ class TrackingClient:
             headers=self.headers,
         )
 
-    def set_modes(self, sample_ids: list[str], travel_mode: str):
+    def set_mode(
+        self,
+        session_id: uuid.UUID,
+        *,
+        to_sample_id: str,
+        travel_mode: str | None,
+        from_sample_id: str | None = None,
+        after_sample_id: str | None = None,
+    ):
+        body: dict = {'to_sample_id': to_sample_id, 'travel_mode': travel_mode}
+        if from_sample_id is not None:
+            body['from_sample_id'] = from_sample_id
+        if after_sample_id is not None:
+            body['after_sample_id'] = after_sample_id
         return self.client.patch(
-            f'{self.base}/samples/travel-mode',
+            f'{self.base}/sessions/{session_id}/travel-mode',
             headers=self.headers,
-            json={'sample_ids': sample_ids, 'travel_mode': travel_mode},
+            json=body,
         )
 
     def delete_samples(self, sample_ids: list[str]):
@@ -643,7 +654,6 @@ def test_session_point_replacement_is_atomic_and_scoped(tracking):
             id=p['id'],
             latitude=p['latitude'] if latitude is None else latitude,
             longitude=p['longitude'],
-            travel_mode=p['travel_mode'],
         )
 
     invalid = tracking.client.put(
@@ -1261,11 +1271,22 @@ def test_mode_edits_and_deletions_reject_ids_from_another_trip(
     tracking.upload(session_id, [mine])
     other_tracking.upload(other_session_id, [theirs])
 
-    assert tracking.set_modes([theirs['id']], 'TRAIN').status_code == 404
-    assert tracking.set_modes([mine['id'], theirs['id']], 'TRAIN').status_code == 404
+    def set_mode(sample_id):
+        return tracking.set_mode(
+            session_id, from_sample_id=sample_id, to_sample_id=sample_id, travel_mode='TRAIN'
+        )
+
+    assert set_mode(theirs['id']).status_code == 404
+    assert tracking.set_mode(
+        session_id, from_sample_id=mine['id'], to_sample_id=theirs['id'], travel_mode='TRAIN'
+    ).status_code == 404
     assert tracking.delete_samples([theirs['id']]).status_code == 404
     # An id that never existed is indistinguishable from another trip's.
-    assert tracking.set_modes([str(uuid.uuid4())], 'TRAIN').status_code == 404
+    assert set_mode(str(uuid.uuid4())).status_code == 404
+    # A session of another trip is not found either.
+    assert tracking.set_mode(
+        other_session_id, from_sample_id=theirs['id'], to_sample_id=theirs['id'], travel_mode='TRAIN'
+    ).status_code == 404
 
     # Nothing partial happened.
     stored = tracking.raw_samples(session_id).json()['items']
@@ -1276,28 +1297,26 @@ def test_mode_edits_and_deletions_reject_ids_from_another_trip(
 def test_mode_edits_survive_a_re_upload(tracking) -> None:
     session_id = uuid.uuid4()
     tracking.put_session(session_id, started_at=START)
-    sample = _sample(offset_seconds=60, travel_mode='WALK')
+    sample = _sample(offset_seconds=60)
     tracking.upload(session_id, [sample])
 
-    assert (
-        tracking.set_modes(
-            [sample['id']],
-            'MOTORCYCLE',
-        ).json()['updated_count']
-        == 1
-    )
+    changed = tracking.set_mode(
+        session_id, from_sample_id=sample['id'], to_sample_id=sample['id'], travel_mode='MOTORCYCLE'
+    ).json()['changed']
+    assert changed == [
+        {'id': sample['id'], 'travel_mode': 'MOTORCYCLE', 'travel_mode_source': 'USER'}
+    ]
 
     tracking.upload(session_id, [sample])
     stored = tracking.raw_samples(session_id).json()['items']
     assert stored[0]['travel_mode'] == 'MOTORCYCLE'
+    assert stored[0]['travel_mode_source'] == 'USER'
 
 
 @pytest.mark.integration
 def test_bulk_endpoints_reject_repeated_ids(tracking) -> None:
     sample_id = str(uuid.uuid4())
-    assert tracking.set_modes([sample_id, sample_id], 'TRAIN').status_code == 422
     assert tracking.delete_samples([sample_id, sample_id]).status_code == 422
-    assert tracking.set_modes([], 'TRAIN').status_code == 422
 
 
 @pytest.mark.integration

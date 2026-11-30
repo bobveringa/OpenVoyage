@@ -5,7 +5,6 @@ import {
   getErrorMessage,
   listTrackingSessionsWithServerDate,
   type TrackingSession,
-  type TravelMode,
 } from '@/api/client'
 import { useAuth } from '@/auth/use-auth'
 import { isNativePlatform } from '@/native/platform'
@@ -45,7 +44,6 @@ import {
   putPendingSession,
   resetDroppedLocallyCount,
   resetSimulatedRejectedCount,
-  setSessionTravelMode,
   sweepOrphanedSamples,
   type QueueStats,
 } from '@/tracking/sample-queue'
@@ -121,8 +119,6 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
   const [clockSkewNoticeSeconds, setClockSkewNoticeSeconds] = useState<number | null>(
     null,
   )
-  // U2: the travel mode new samples are being stamped with right now.
-  const [currentTravelMode, setCurrentTravelModeState] = useState<TravelMode>('UNKNOWN')
 
   const accessTokenRef = useRef<string | null>(accessToken)
   const currentUserIdRef = useRef<string | null>(currentUser?.id ?? null)
@@ -160,10 +156,6 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
   // fixes arrive, so the lookup returned null and every fix was compared
   // against nothing. A 16 km jump in 4 s was accepted in testing.
   const lastAcceptedFixRef = useRef<SanityFilterPrevious | null>(null)
-  // Sync read path for handleFix (U2), mirroring settingsRef's pattern —
-  // the state above is for display, this ref is what actually gets stamped
-  // onto each sample without needing handleFix to depend on React state.
-  const currentTravelModeRef = useRef<TravelMode>('UNKNOWN')
 
   const getSource = useCallback((): PositionSource => {
     if (!sourceRef.current) {
@@ -178,12 +170,6 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
     settingsRef.current = next
   }, [])
 
-  // Pairs the ref (handleFix's synchronous read path) with the state
-  // (display) update, mirroring updateSettingsRef above (U2).
-  const updateCurrentTravelMode = useCallback((mode: TravelMode) => {
-    currentTravelModeRef.current = mode
-    setCurrentTravelModeState(mode)
-  }, [])
 
   useEffect(() => {
     accessTokenRef.current = accessToken
@@ -233,8 +219,7 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
     setStatus('idle')
     setClockSkewWarningSeconds(null)
     setClockSkewNoticeSeconds(null)
-    updateCurrentTravelMode('UNKNOWN')
-  }, [updateCurrentTravelMode])
+  }, [])
 
   // Re-evaluates the Phase 3 policy and, when the cadence has genuinely
   // moved, pushes it down to the OS location request. Doing this natively
@@ -307,7 +292,6 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
         recordedAt: fix.recordedAt,
         sessionId,
         speedMps: fix.speedMps,
-        travelMode: currentTravelModeRef.current,
       })
 
       lastAcceptedAtRef.current = Date.now()
@@ -602,7 +586,6 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
       replaceUploader(uploader)
       uploader.start()
 
-      updateCurrentTravelMode(toShow.currentTravelMode ?? 'UNKNOWN')
 
       if (stillOpen) {
         movementRef.current = createMovementDetector()
@@ -697,26 +680,6 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
       void applyAdaptivePolicy(movementRef.current.getSpeedMps())
     },
     [applyAdaptivePolicy, getSource, updateSettingsRef],
-  )
-
-  // U2: only affects samples enqueued from this point on — handleFix reads
-  // currentTravelModeRef fresh on every fix, and nothing here touches
-  // samples already sitting in the queue. Persisted on the session's own
-  // row so it survives a reload or a process kill, unlike a plain ref.
-  const setTravelMode = useCallback(
-    async (mode: TravelMode) => {
-      const session = activeSession
-      if (!session || session.endedAt !== null) {
-        return
-      }
-      updateCurrentTravelMode(mode)
-      try {
-        await setSessionTravelMode(session.sessionId, mode)
-      } catch (travelModeError) {
-        setError(getErrorMessage(travelModeError))
-      }
-    },
-    [activeSession, updateCurrentTravelMode],
   )
 
   const startTracking = useCallback(
@@ -834,10 +797,6 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
         await resetSimulatedRejectedCount()
         setClockSkewWarningSeconds(null)
         setClockSkewNoticeSeconds(clockNoticeSeconds)
-        // U2: always UNKNOWN at the start of a new recording, never carried
-        // over from the device's old defaultTravelMode setting — the mode
-        // is a property of this leg of the trip.
-        updateCurrentTravelMode('UNKNOWN')
 
         const sessionId = crypto.randomUUID()
         const startedAt = new Date().toISOString()
@@ -846,7 +805,6 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
         await putPendingSession({
           clockOffsetMs,
           createAcked: false,
-          currentTravelMode: 'UNKNOWN',
           endAcked: false,
           endedAt: null,
           recordedByUserId: currentUserId,
@@ -911,7 +869,6 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
       replaceUploader,
       status,
       stopCapture,
-      updateCurrentTravelMode,
       updateSettingsRef,
     ],
   )
@@ -964,7 +921,6 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
         setStatus('idle')
         setClockSkewWarningSeconds(null)
         setClockSkewNoticeSeconds(null)
-        updateCurrentTravelMode('UNKNOWN')
         return
       }
 
@@ -976,7 +932,7 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
       setActiveSession({ ...session, endedAt })
       setStatus('syncing')
     },
-    [buildSourceOptions, getSource, replaceUploader, updateCurrentTravelMode],
+    [buildSourceOptions, getSource, replaceUploader],
   )
 
   // Hard failure: the engine cannot deliver fixes and will not recover. The
@@ -1073,13 +1029,11 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
       adaptiveDecision,
       clockSkewNoticeSeconds,
       clockSkewWarningSeconds,
-      currentTravelMode,
       error,
       startupFeedback,
       locationWarning,
       notifySettingsChanged,
       queueStats,
-      setTravelMode,
       startTracking,
       status,
       stopTracking,
@@ -1090,13 +1044,11 @@ function BrowserTrackingProvider({ children }: TrackingProviderProps) {
       adaptiveDecision,
       clockSkewNoticeSeconds,
       clockSkewWarningSeconds,
-      currentTravelMode,
       error,
       startupFeedback,
       locationWarning,
       notifySettingsChanged,
       queueStats,
-      setTravelMode,
       startTracking,
       status,
       stopTracking,

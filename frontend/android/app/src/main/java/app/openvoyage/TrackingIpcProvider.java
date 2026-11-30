@@ -176,16 +176,6 @@ public final class TrackingIpcProvider extends ContentProvider {
                         TrackingSync.syncNow(c, s);
                     break;
                 }
-            case "travelMode":
-                {
-                    org.json.JSONObject s = store.session(id);
-                    if (s != null && s.optString("userId").equals(store.meta("identity", ""))) {
-                        TrackingStore.put(
-                                s, "travelMode", input.optString("travelMode", "UNKNOWN"));
-                        store.save(s);
-                    }
-                    break;
-                }
             case "provisionFailure":
                 {
                     org.json.JSONObject s = store.session(id);
@@ -208,6 +198,14 @@ public final class TrackingIpcProvider extends ContentProvider {
                         store.save(s);
                         TrackingSync.cancelWork(c, id);
                     }
+                    break;
+                }
+            case "forget":
+                {
+                    // Only a recording that can no longer sync; its work is already cancelled.
+                    org.json.JSONObject s = store.session(id);
+                    if (s != null && s.optString("userId").equals(store.meta("identity", "")))
+                        store.forget(id);
                     break;
                 }
             case "recover":

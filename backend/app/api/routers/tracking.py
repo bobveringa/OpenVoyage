@@ -39,14 +39,16 @@ from models.api.tracking import (
     TrackSampleBatchResponse,
     TrackSampleDeleteRequest,
     TrackSampleDeleteResponse,
-    TrackSampleModeUpdateRequest,
-    TrackSampleModeUpdateResponse,
     TrackSampleResponse,
+    TrackingFlightSessionDetail,
+    TrackSessionModeRequest,
+    TrackSessionModeResponse,
     TrackSessionPointsReplaceRequest,
 )
 from services.gps.tracking_service import (
     InvalidCursorError,
     FlightRecordingActiveError,
+    FlightSessionModeError,
     TrackingPermissionError,
     TrackingSessionConflictError,
     TrackingSessionDeletedError,
@@ -135,6 +137,11 @@ def replace_session_points(
 
 def _raise_http_error(exc: Exception) -> None:
     """Preserve machine-readable deletion and the existing permission errors."""
+    if isinstance(exc, FlightSessionModeError):
+        raise HTTPException(
+            409,
+            detail=TrackingFlightSessionDetail(message=str(exc)).model_dump(),
+        )
     if isinstance(exc, FlightRecordingActiveError):
         raise HTTPException(
             409, detail={'code': 'flight_recording_active', 'message': str(exc)}
@@ -458,26 +465,33 @@ def list_track_samples(
 
 
 @router.patch(
-    '/samples/travel-mode',
-    response_model=TrackSampleModeUpdateResponse,
+    '/sessions/{session_id}/travel-mode',
+    response_model=TrackSessionModeResponse,
+    responses={
+        409: {
+            'model': TrackingConflictResponse,
+            'description': 'Deleted session or flight recording',
+        }
+    },
 )
-def update_track_sample_modes(
+def set_session_travel_mode(
     trip_id: uuid.UUID,
-    payload: TrackSampleModeUpdateRequest,
+    session_id: uuid.UUID,
+    payload: TrackSessionModeRequest,
     user: CurrentUser,
     tracking_service: GpsTrackingServiceDep,
-) -> TrackSampleModeUpdateResponse:
+) -> TrackSessionModeResponse:
     try:
-        updated_count = tracking_service.update_sample_modes(
+        changed = tracking_service.set_session_travel_mode(
             trip_id=trip_id,
+            session_id=session_id,
             current_user_id=user.id,
-            sample_ids=payload.sample_ids,
-            travel_mode=payload.travel_mode,
+            payload=payload,
         )
     except Exception as exc:
         _raise_http_error(exc)
 
-    return TrackSampleModeUpdateResponse(updated_count=updated_count)
+    return TrackSessionModeResponse(changed=changed)
 
 
 @router.post('/samples/delete', response_model=TrackSampleDeleteResponse)

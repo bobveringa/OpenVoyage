@@ -28,6 +28,7 @@ import com.getcapacitor.annotation.Permission;
     permissions = {
         @Permission(strings = { Manifest.permission.POST_NOTIFICATIONS }, alias = "notifications"),
         @Permission(strings = { Manifest.permission.ACCESS_BACKGROUND_LOCATION }, alias = "backgroundLocation"),
+        @Permission(strings = { Manifest.permission.ACTIVITY_RECOGNITION }, alias = "activityRecognition"),
     }
 )
 public class TrackingOnboardingPlugin extends Plugin {
@@ -154,6 +155,53 @@ public class TrackingOnboardingPlugin extends Plugin {
             return isForegroundLocationGranted();
         }
         return getPermissionState("backgroundLocation") == PermissionState.GRANTED;
+    }
+
+    /** Activity hints need Play Services; phones without it never see the step. */
+    @PluginMethod
+    public void isActivityRecognitionAvailable(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("available", FusedLocationEngine.isAvailable(getContext()));
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void isActivityRecognitionGranted(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", isActivityRecognitionGranted());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestActivityRecognition(PluginCall call) {
+        if (!FusedLocationEngine.isAvailable(getContext())) {
+            JSObject ret = new JSObject();
+            ret.put("granted", false);
+            call.resolve(ret);
+            return;
+        }
+        if (isActivityRecognitionGranted()) {
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("activityRecognition", call, "activityRecognitionResult");
+    }
+
+    @com.getcapacitor.annotation.PermissionCallback
+    private void activityRecognitionResult(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", isActivityRecognitionGranted());
+        call.resolve(ret);
+    }
+
+    private boolean isActivityRecognitionGranted() {
+        // Below Android 10 the Play Services permission is granted at install.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return true;
+        }
+        return getPermissionState("activityRecognition") == PermissionState.GRANTED;
     }
 
     private boolean isForegroundLocationGranted() {

@@ -6,52 +6,28 @@ import {
   Navigation,
   Radio,
   Square,
+  Trash2,
 } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 
-import type { TravelMode } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { Select } from '@/components/ui/select'
+import { TrackingConfirmation } from '@/components/ui/tracking-confirmation'
 import { formatDateTime } from '@/lib/date-time'
+import {
+  isActivityRecognitionAvailable,
+  requestActivityRecognition,
+} from '@/native/tracking-onboarding'
+import { readTrackingSettings, writeTrackingSettings } from '@/tracking/tracking-settings'
 import { cn } from '@/lib/utils'
-import { TRAVEL_MODE_OPTIONS } from '@/tracking/travel-mode-options'
 import { describeUploaderStatus } from '@/tracking/uploader-status'
 import { useTracking } from '@/tracking/use-tracking'
-
-export function TrackingTravelMode() {
-  const tracking = useTracking()
-  const [changing, setChanging] = useState(false)
-  async function changeMode(mode: TravelMode) {
-    setChanging(true)
-    try {
-      await tracking.setTravelMode(mode)
-    } finally {
-      setChanging(false)
-    }
-  }
-  const disabled = changing || tracking.status !== 'recording'
-  return (
-    <section className="space-y-2" aria-label="Travel mode">
-      <div className="flex items-center justify-between gap-3">
-        <h3 className="text-sm font-semibold">Travel mode</h3>
-        <span className="text-xs text-muted-foreground">For new points</span>
-      </div>
-      <Select
-        ariaLabel="Travel mode"
-        disabled={disabled}
-        value={tracking.currentTravelMode}
-        options={TRAVEL_MODE_OPTIONS}
-        onValueChange={(value) => void changeMode(value)}
-      />
-    </section>
-  )
-}
 
 export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
   const tracking = useTracking()
   const { activeSession } = tracking
   const [now, setNow] = useState(Date.now)
   const [requestingSync, setRequestingSync] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const isSyncing = Boolean(activeSession?.endedAt) || tracking.status === 'syncing'
   const startup = tracking.startupFeedback
   const locationFoundAt = startup?.locationFoundAt ?? null
@@ -79,6 +55,12 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
     tracking.uploaderSnapshot?.queueDepth ??
     0
   const upload = tracking.uploaderSnapshot?.status
+  // A recording that can no longer sync, e.g. deleted on the server.
+  const terminated = upload === 'terminated'
+  const deleteFromDevice = () => {
+    setConfirmDelete(false)
+    void tracking.deleteFromDevice?.()
+  }
   const syncMessage = tracking.syncMessage ?? (
     upload === 'paused-wifi-required'
       ? 'Waiting for Wi-Fi. Your points are saved on this device.'
@@ -189,7 +171,7 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
             <p className="mt-1 text-xs leading-5 text-muted-foreground tabular-nums">
               {queued} point{queued === 1 ? '' : 's'} waiting to sync
             </p>
-            {isSyncing && (
+            {isSyncing && !terminated && (
               <p className="mt-1 text-xs leading-5 text-muted-foreground">
                 Your recording has ended. You can leave while the remaining points sync.
               </p>
@@ -199,7 +181,16 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
                 Last synced {formatDateTime(new Date(tracking.uploaderSnapshot.lastSyncAt), { dateStyle: 'short', timeStyle: 'short' })}
               </p>
             ) : null}
-            {tracking.syncNow && (
+            {terminated && tracking.deleteFromDevice ? (
+              <Button
+                className="mt-2"
+                variant="outline"
+                onClick={() => (queued > 0 ? setConfirmDelete(true) : deleteFromDevice())}
+              >
+                <Trash2 className="size-4" aria-hidden="true" />
+                Delete from phone
+              </Button>
+            ) : tracking.syncNow && (
               <div className="mt-2 space-y-1">
                 <Button
                   variant="outline"
@@ -225,7 +216,6 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
             )}
           </div>
         </div>
-        {!isSyncing && <TrackingTravelMode />}
         {!isSyncing && (
           <Button
             className="h-12 w-full text-destructive"
@@ -236,6 +226,17 @@ export function TrackingRecorder({ compact = false }: { compact?: boolean }) {
             <Square className="size-4 fill-current" aria-hidden="true" />
             {tracking.status === 'stopping' ? 'Stopping…' : 'Stop tracking'}
           </Button>
+        )}
+        {confirmDelete && (
+          <TrackingConfirmation
+            title="Delete this recording from this phone?"
+            description={`${queued} point${queued === 1 ? '' : 's'} that couldn't be uploaded will be deleted too.`}
+            confirmLabel="Delete"
+            cancelLabel="Keep"
+            destructive
+            onCancel={() => setConfirmDelete(false)}
+            onConfirm={deleteFromDevice}
+          />
         )}
       </div>
     </section>
@@ -287,6 +288,7 @@ export function TrackingReady({
           </p>
         </div>
       </div>
+      <ActivityHintsStep />
       <Button
         className="mt-5 h-12 w-full"
         disabled={disabled}
@@ -299,6 +301,50 @@ export function TrackingReady({
         Records offline. Start online to enable background uploads; reopen online if upload authorization expires.
       </p>
     </section>
+  )
+}
+
+/**
+ * The optional "Physical activity" setup step. Shown once, on phones with
+ * Google Play Services only; the tracking settings hold the toggle after that.
+ */
+export function ActivityHintsStep() {
+  const [visible, setVisible] = useState(false)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    let alive = true
+    void Promise.all([isActivityRecognitionAvailable(), readTrackingSettings()])
+      .then(([available, settings]) => {
+        if (alive) setVisible(available && settings.activityHints === null)
+      })
+      .catch(() => {})
+    return () => { alive = false }
+  }, [])
+  if (!visible) return null
+
+  async function answer(allow: boolean) {
+    setBusy(true)
+    try {
+      const granted = allow ? await requestActivityRecognition() : false
+      const settings = await readTrackingSettings()
+      await writeTrackingSettings({ ...settings, activityHints: granted })
+      setVisible(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-5 rounded-xl border border-border bg-card p-4" role="group" aria-label="Physical activity">
+      <p className="text-sm font-medium">Physical activity</p>
+      <p className="mt-1 text-xs leading-5 text-muted-foreground">
+        Helps tell walking, cycling and driving apart. Only used to pick transport icons.
+      </p>
+      <div className="mt-3 flex justify-end gap-2">
+        <Button disabled={busy} onClick={() => void answer(false)} size="sm" type="button" variant="ghost">Skip</Button>
+        <Button disabled={busy} onClick={() => void answer(true)} size="sm" type="button">Allow</Button>
+      </div>
+    </div>
   )
 }
 

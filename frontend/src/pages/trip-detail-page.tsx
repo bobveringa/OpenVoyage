@@ -2,6 +2,9 @@ import { connectionWritePayload } from './trip-detail/planning-utils'
 import { calculateChangedConnectionRoutes, connectionsNeedingRoutes } from './trip-detail/stop-routes'
 import { ConnectionDeletionDialog } from './trip-detail/connection-deletion-dialog'
 import { PlanningSessionContext } from '@/pages/trip-detail/planning-session'
+import { TravelModeEditContext } from '@/pages/trip-detail/travel-mode-edit-context'
+import type { ModeBadgeEdit } from '@/pages/trip-detail/trip-map-mode-badges'
+import type { TravelMode } from '@/api/client'
 import type { AirportTransferRequest, AirportTransferSide } from '@/pages/trip-detail/airport-transfers'
 import { useMediaUpload } from '@/hooks/use-media-upload'
 import type * as L from 'leaflet'
@@ -34,6 +37,7 @@ import {
   getPost,
   listGpsPostCandidates,
   getPostTimeline,
+  updateSessionTravelModes,
   getTrackingJourney,
   getTrip,
   listTripMembers,
@@ -694,6 +698,19 @@ export function TripDetailPage({
       travelPosts,
     ],
   )
+
+  const [gpsStretch, setGpsStretch] = useState<{
+    sessionId: string; afterSampleId: string; toSampleId: string; request: number
+  } | null>(null)
+  const refreshTracking = useCallback(async () => {
+    const [{ posts, trackingGeometry }, candidates] = await Promise.all([
+      fetchTravelTimeline(),
+      fetchGpsPostCandidates(),
+    ])
+    setTravelPosts(posts)
+    setTrackingGeometry(trackingGeometry)
+    setGpsPostCandidates(candidates)
+  }, [fetchTravelTimeline, fetchGpsPostCandidates])
 
   const openManagement = useCallback((section: TripManagementSection) => {
     // GPS and Immich albums are available to contributors. The other sections
@@ -1754,7 +1771,26 @@ export function TripDetailPage({
     )
   }
 
+  const travelModeEditing = canMutate && accessToken && tripId ? {
+    changeTravelMode: async (edit: ModeBadgeEdit, travelMode: TravelMode | null) => {
+      await updateSessionTravelModes({
+        accessToken,
+        tripId,
+        sessionId: edit.sessionId,
+        afterSampleId: edit.afterSampleId,
+        toSampleId: edit.toSampleId,
+        travelMode,
+      })
+      await refreshTracking()
+    },
+    openRecording: (edit: ModeBadgeEdit) => {
+      setGpsStretch((current) => ({ ...edit, request: (current?.request ?? 0) + 1 }))
+      openManagement('gps')
+    },
+  } : null
+
   return (
+    <TravelModeEditContext value={travelModeEditing}>
     <PlanningSessionContext value={{ accessToken, itineraryRevision, onPreview: setPlanningPreview, saveError: mutationError, panelHost: planningPanelHost, stopCardHost, onPanelOpenChange: setPlanningPanelOpen, airportTransferRequest, onAirportTransferSelect: canMutate ? handleAirportTransferSelect : undefined,
       connectionMap: {
         location: draftConnectionLocation, active: mapPointTarget === 'connection',
@@ -1928,16 +1964,11 @@ export function TripDetailPage({
           onRevokeLink={handleShareLinkRevoke}
           onRestoreLink={handleShareLinkRestore}
           onUpdateLink={handleShareLinkUpdate}
+          gpsStretch={gpsStretch}
           onTrackingChanged={() => {
             // Mode edits and deletions change public geometry, so reload the
             // authoritative timeline rather than patching it locally.
-            void Promise.all([fetchTravelTimeline(), fetchGpsPostCandidates()]).then(
-              ([{ posts, trackingGeometry }, candidates]) => {
-                setTravelPosts(posts)
-                setTrackingGeometry(trackingGeometry)
-                setGpsPostCandidates(candidates)
-              },
-            )
+            void refreshTracking()
           }}
           onUpdateMemberRole={handleMemberRoleChange}
           onSaveSettings={handleTripSettingsSave}
@@ -1996,6 +2027,7 @@ export function TripDetailPage({
       ) : null}
     </div>
     </PlanningSessionContext>
+    </TravelModeEditContext>
   )
 }
 
@@ -2191,6 +2223,13 @@ function toTravelPostRouteViewModel(
             travelMode: segment.travel_mode,
             source: segment.source,
             visibleToMembersOnly: segment.visible_to_members_only,
+            edit: segment.edit
+              ? {
+                  sessionId: segment.edit.session_id,
+                  afterSampleId: segment.edit.after_sample_id,
+                  toSampleId: segment.edit.to_sample_id,
+                }
+              : null,
           },
         ]
       : []

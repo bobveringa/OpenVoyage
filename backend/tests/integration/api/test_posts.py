@@ -592,6 +592,7 @@ def test_post_timeline_returns_backend_routes_in_chronological_order(
                 'travel_mode': 'UNKNOWN',
                 'visible_to_members_only': False,
                 'source': 'POST_CONNECTOR',
+                'edit': None,
                 'geometry': {
                     'type': 'LineString',
                     'coordinates': [[-9.1393, 38.7223], [-8.6291, 41.1579]],

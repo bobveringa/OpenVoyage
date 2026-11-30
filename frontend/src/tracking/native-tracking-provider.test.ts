@@ -70,7 +70,6 @@ const recording = (): NativeRecording => ({
   apiBaseUrl: 'https://travel.test',
   startedAt: '2026-10-16T10:00:00Z',
   endedAt: null,
-  travelMode: 'WALK',
   pending: 3,
   dropped: 0,
   reason: 'Upload authorization expired; open online to resume syncing.',
@@ -156,6 +155,25 @@ it('manually syncs a Wi-Fi-only recording without changing its settings or resta
   expect(mocks.recording.mock.calls.some(([op]) => op === 'settings')).toBe(false)
   expect(mocks.start).toHaveBeenCalledTimes(1) // Recovery only; manual sync doesn't restart capture.
   expect(value.queueStats?.sampleCount).toBe(3)
+})
+
+it('deletes a recording that can no longer sync from the device, and only that kind', async () => {
+  rows = [{ ...recording(), endedAt: '2026-10-16T10:10:00Z', pending: 0, terminal: true, reason: 'This recording was deleted.' }]
+  mocks.recording.mockImplementation(async (op) => {
+    if (op === 'forget') rows = []
+    return rows
+  })
+  await render()
+  expect(value.uploaderSnapshot?.status).toBe('terminated')
+  await act(async () => value.deleteFromDevice!())
+  expect(mocks.recording).toHaveBeenCalledWith('forget', { sessionId: 'session' })
+  expect(value.activeSession).toBeNull()
+
+  // A recording still syncing can't be deleted this way.
+  rows = [{ ...recording(), endedAt: '2026-10-16T10:10:00Z' }]
+  await act(async () => vi.advanceTimersByTimeAsync(10_000))
+  expect(value.activeSession?.sessionId).toBe('session')
+  expect(value.deleteFromDevice).toBeUndefined()
 })
 
 it('does not restart an upload already in progress', async () => {

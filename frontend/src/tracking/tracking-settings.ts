@@ -66,9 +66,13 @@ export type TrackingSettings = {
   // than spending the user's cellular data. Recorded points are never lost —
   // they stay queued and upload automatically once Wi-Fi is back.
   wifiOnlyUpload: boolean
+  // Play phones only: Android activity recognition hints for transport mode
+  // icons. null until the user answered the optional setup step.
+  activityHints: boolean | null
 }
 
 export const DEFAULT_TRACKING_SETTINGS: TrackingSettings = {
+  activityHints: null,
   defaultTravelMode: 'UNKNOWN',
   distanceFilterMeters: 0,
   locationSource: 'auto',
@@ -142,6 +146,7 @@ function sanitize(settings: TrackingSettings): TrackingSettings {
     ...current,
     // U2: no longer a device preference. A stored value from before this
     // change (or from a stray write) is ignored rather than migrated.
+    activityHints: typeof settings.activityHints === 'boolean' ? settings.activityHints : null,
     defaultTravelMode: DEFAULT_TRACKING_SETTINGS.defaultTravelMode,
     distanceFilterMeters: Math.max(0, settings.distanceFilterMeters),
     manualIntervalSeconds: Math.max(1, settings.manualIntervalSeconds),

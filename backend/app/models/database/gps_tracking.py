@@ -135,6 +135,14 @@ class GpsTrackSample(Base):
             'heading_degrees IS NULL OR (heading_degrees >= 0 AND heading_degrees <= 360)',
             name='ck_gps_track_samples_heading_range',
         ),
+        CheckConstraint(
+            "travel_mode_source IN ('AUTO', 'USER')",
+            name='ck_gps_track_samples_travel_mode_source',
+        ),
+        CheckConstraint(
+            "activity IN ('STILL', 'FOOT', 'BIKE', 'VEHICLE')",
+            name='ck_gps_track_samples_activity',
+        ),
         ForeignKeyConstraint(
             ['trip_id', 'session_id'],
             ['gps_tracking_sessions.trip_id', 'gps_tracking_sessions.id'],
@@ -215,6 +223,18 @@ class GpsTrackSample(Base):
         default=TravelMode.UNKNOWN,
         server_default=TravelMode.UNKNOWN.value,
     )
+    # ``AUTO`` modes belong to detection, which may rewrite them on any refresh.
+    # ``USER`` modes were set by a person and are never touched by detection.
+    travel_mode_source: Mapped[str] = mapped_column(
+        String(8),
+        nullable=False,
+        default='AUTO',
+        server_default='AUTO',
+    )
+    # The phone's activity recognition hint over the hop into this fix. It is
+    # behaviour data: write-only, in no response, export or log, and it only
+    # ever feeds transport mode detection.
+    activity: Mapped[str | None] = mapped_column(String(8), nullable=True)
     # Derived from the session's own points, and rewritten by
     # ``services.gps.derived_track`` whenever those points change. Reads select
     # on them instead of re-scanning a trip's whole raw history, which is what

@@ -4,14 +4,15 @@ import { ArrowLeft, ChevronLeft, ChevronRight, MapPin, Maximize2, Minimize2, Plu
 import {
   getErrorMessage,
   saveSessionPoints,
+  updateSessionTravelModes,
   type TrackSample,
   type TrackingSession,
   type TravelMode,
 } from '@/api/client'
 import { formatDateTime, useClockFormat } from '@/lib/date-time'
 import { Button } from '@/components/ui/button'
-import { Select } from '@/components/ui/select'
-import { TRAVEL_MODE_OPTIONS } from '@/tracking/travel-mode-options'
+import { useCloseOnBack } from '@/hooks/use-close-on-back'
+import { TrackingTransportTool, type ModeRange } from './tracking-transport-tool'
 import { insertionArea, moveAreaRadius } from '@/tracking/edit-geometry'
 import { TrackingSessionMap } from './tracking-session-map'
 import {
@@ -31,6 +32,10 @@ type Props = {
   sessions: readonly TrackingSession[]
   onBack: () => void
   onSaved: () => Promise<void>
+  /** Transport modes changed on the server: the trip map should refresh. */
+  onModesChanged?: () => void
+  /** A stretch to open the Transport tool on, e.g. one picked on the travel map. */
+  initialStretch?: { afterSampleId: string; toSampleId: string } | null
 }
 export function TrackingSessionDetail({
   accessToken,
@@ -40,15 +45,19 @@ export function TrackingSessionDetail({
   sessions,
   onBack,
   onSaved,
+  onModesChanged,
+  initialStretch = null,
 }: Props) {
-  const readOnly = (session.source === 'FLIGHT_ESTIMATE' || session.source === 'FLIGHT_TRACK') && !session.ended_at
+  const isFlight = session.source === 'FLIGHT_ESTIMATE' || session.source === 'FLIGHT_TRACK'
+  const readOnly = isFlight && !session.ended_at
   const { preference } = useClockFormat()
   const root = useRef<HTMLDivElement>(null)
   const mapContainer = useRef<HTMLDivElement>(null)
   const nextDraftPointId = useRef(0)
   const [mapExpanded, setMapExpanded] = useState(false)
-  const [tool, setTool] = useState<'point' | 'transport'>('point')
-  const [bulkMode, setBulkMode] = useState<TravelMode>('WALK')
+  const [tool, setTool] = useState<'point' | 'transport'>(initialStretch && !isFlight ? 'transport' : 'point')
+  const [focus, setFocus] = useState<{ ids: readonly string[]; key: number }>({ ids: [], key: 0 })
+  const [highlight, setHighlight] = useState<readonly string[] | null>(null)
   const [draft, setDraft] = useState<readonly DraftPoint[]>(initial)
   const [history, setHistory] = useState<(readonly DraftPoint[])[]>([])
   const [selectedId, setSelectedId] = useState(initial[0]?.id ?? '')
@@ -79,8 +88,15 @@ export function TrackingSessionDetail({
     [draft, range],
   )
   const dirty = history.length > 0
-  const bulkIds = new Set(visible.map(p => p.id))
-  const bulkChangeCount = visible.filter(p => p.travel_mode !== bulkMode).length
+  const focusPoints = useMemo(() => {
+    const ids = new Set(focus.ids)
+    return draft.filter((p) => ids.has(p.id))
+  }, [draft, focus])
+  const highlighted = useMemo(() => {
+    if (tool !== 'transport' || !highlight) return null
+    const ids = new Set(highlight)
+    return draft.filter((p) => ids.has(p.id))
+  }, [draft, highlight, tool])
   const index = draft.findIndex((p) => p.id === selectedId)
   const visibleIndex = visible.findIndex((p) => p.id === selectedId)
   const selected = visible[visibleIndex]
@@ -157,6 +173,16 @@ export function TrackingSessionDetail({
     if (dirty) setConfirmLeave(true)
     else onBack()
   }
+  // Back (Android's included) leaves the editor for the recordings list, and
+  // asks first about unsaved points; back on that question keeps editing.
+  useCloseOnBack(true, () => {
+    if (busy) return false
+    if (confirmLeave || dirty) {
+      setConfirmLeave(!confirmLeave)
+      return false
+    }
+    onBack()
+  })
   useEffect(() => {
     const unload = (event: BeforeUnloadEvent) => {
       if (dirty) event.preventDefault()
@@ -211,6 +237,33 @@ export function TrackingSessionDetail({
       previous?.focus()
     }
   }, [])
+  // Mode edits are their own request: never part of the point draft or Undo.
+  const changeModes = async (range: ModeRange, travelMode: TravelMode | null) => {
+    setBusy(true)
+    setError('')
+    try {
+      const changed = await updateSessionTravelModes({
+        accessToken,
+        tripId,
+        sessionId: session.id,
+        fromSampleId: range.fromSampleId,
+        toSampleId: range.toSampleId,
+        travelMode,
+      })
+      const byId = new Map(changed.map((change) => [change.id, change]))
+      setDraft((points) => points.map((p) => {
+        const change = byId.get(p.id)
+        return change ? { ...p, travel_mode: change.travel_mode, travel_mode_source: change.travel_mode_source } : p
+      }))
+      setHighlight(null)
+      setNotice(changed.length ? 'Transport saved.' : 'Nothing changed.')
+      onModesChanged?.()
+    } catch (e) {
+      setError(getErrorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
   const save = async () => {
     setBusy(true)
     setError('')
@@ -224,7 +277,6 @@ export function TrackingSessionDetail({
           ...(existingIds.has(point.id) ? { id: point.id } : {}),
           latitude: point.latitude,
           longitude: point.longitude,
-          travel_mode: point.travel_mode,
         })),
       })
       await onSaved()
@@ -257,14 +309,16 @@ export function TrackingSessionDetail({
         <div ref={mapContainer} className={`relative ${mapExpanded ? 'h-[65dvh]' : 'h-[22dvh]'} min-h-40 md:h-auto md:min-h-0 md:flex-1`}>
         <TrackingSessionMap
           paths={displayPaths}
-          editablePoints={visible}
+          editablePoints={highlighted ?? visible}
           selectedSessionId={session.id}
-          selectedPoint={tool === 'point' ? selected : undefined}
-          origin={origin}
-          moveRadius={moveRadius}
-          insertion={insertion}
+          selectedPoint={selected}
+          origin={tool === 'point' ? origin : undefined}
+          moveRadius={tool === 'point' ? moveRadius : undefined}
+          insertion={tool === 'point' ? insertion : null}
           disabled={busy || readOnly}
           fitKey={session.id}
+          focusPoints={focusPoints}
+          focusKey={focus.key}
           onNotice={setNotice}
           onSelect={select}
           onMove={(latitude, longitude) =>
@@ -362,28 +416,31 @@ export function TrackingSessionDetail({
         <p role="status" className="mt-2 text-xs text-muted-foreground">
           {insertion
             ? `Tap inside the highlighted circle to insert a point (within ${Math.round(insertionArea(coordinates(insertion[0]), coordinates(insertion[1])).radius)} m of its centre).`
-            : notice || (tool === 'point' ? 'Tap a point, then drag its handle inside the highlighted area to move it.' : 'Apply a transport type to the points in this timeline window.')}
+            : notice || (tool === 'point' ? 'Tap a point, then drag its handle inside the highlighted area to move it.' : 'Tap a stretch to change its transport, or a point to change it from there on.')}
         </p>
           </div>
           <aside className="space-y-4 border-t border-border p-3 md:overflow-y-auto md:border-l md:border-t-0 md:p-4">
             {session.source !== 'MOBILE_GPS' ? <p className="text-sm text-muted-foreground">Editing this flight path stops automatic route updates.</p> : null}
       {readOnly ? <p className="text-sm text-muted-foreground">Complete or stop this flight recording before editing its points.</p> : null}
-            <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1" role="group" aria-label="Editing tools">
-              <Button className="min-h-11" variant={tool === 'point' ? 'default' : 'ghost'} aria-pressed={tool === 'point'} disabled={busy || readOnly} onClick={() => { setTool('point'); setInserting(false) }}><MapPin className="size-4" aria-hidden="true" />Edit point</Button>
-              <Button className="min-h-11" variant={tool === 'transport' ? 'default' : 'ghost'} aria-pressed={tool === 'transport'} disabled={busy || readOnly} onClick={() => { setTool('transport'); setInserting(false); setNotice('') }}><Route className="size-4" aria-hidden="true" />Bulk transport</Button>
-            </div>
+            {isFlight ? null : (
+              <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1" role="group" aria-label="Editing tools">
+                <Button className="min-h-11" variant={tool === 'point' ? 'default' : 'ghost'} aria-pressed={tool === 'point'} disabled={busy || readOnly} onClick={() => { setTool('point'); setInserting(false); setHighlight(null) }}><MapPin className="size-4" aria-hidden="true" />Edit point</Button>
+                <Button className="min-h-11" variant={tool === 'transport' ? 'default' : 'ghost'} aria-pressed={tool === 'transport'} disabled={busy || readOnly} onClick={() => { setTool('transport'); setInserting(false); setNotice('') }}><Route className="size-4" aria-hidden="true" />Transport</Button>
+              </div>
+            )}
 
-            {tool === 'transport' && (
-              <section className="space-y-3">
-                <h3 className="font-semibold">Transport for {visible.length} points</h3>
-                <p className="text-sm text-muted-foreground">Use the timeline to focus on part of the recording, then apply a transport type to all points in view.</p>
-                <Select ariaLabel="Bulk transport type" value={bulkMode} options={TRAVEL_MODE_OPTIONS} disabled={busy || readOnly || !visible.length} onValueChange={setBulkMode} />
-                <Button className="w-full" disabled={busy || readOnly || !bulkChangeCount} onClick={() => {
-                  change(draft.map(p => bulkIds.has(p.id) ? { ...p, travel_mode: bulkMode } : p))
-                  setNotice(`Transport updated for ${bulkChangeCount} points. Save changes to finish.`)
-                }}>Apply to {visible.length} points</Button>
-                <p className="text-xs text-muted-foreground">Transport describes travel arriving at each point. Undo restores the entire batch before saving.</p>
-              </section>
+            {tool === 'transport' && !isFlight && (
+              <TrackingTransportTool
+                busy={busy}
+                canEdit={!readOnly}
+                disabledReason={dirty ? 'Save or undo point changes first.' : null}
+                initialRange={initialStretch}
+                onApply={changeModes}
+                onFocus={(ids) => setFocus((current) => ({ ids, key: current.key + 1 }))}
+                onHighlight={setHighlight}
+                samples={draft}
+                selectedPointId={selectedId}
+              />
             )}
             <div hidden={tool !== 'point'} className="space-y-4">
           <section className="space-y-3">
@@ -432,28 +489,9 @@ export function TrackingSessionDetail({
           {selected && (
             <section className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-sm font-medium">Transport type</h3>
+                <h3 className="text-sm font-medium">Selected point</h3>
                 <span className="text-xs text-muted-foreground">{formatDateTime(new Date(selected.recorded_at), { timeStyle: 'medium' }, preference)}</span>
               </div>
-              <Select
-                ariaLabel="Point travel mode"
-                value={selected.travel_mode}
-                options={TRAVEL_MODE_OPTIONS}
-                disabled={busy || readOnly}
-                onValueChange={(mode) => {
-                  if (!busy && mode !== selected.travel_mode)
-                    change(
-                      draft.map((p) =>
-                        p.id === selected.id
-                          ? { ...p, travel_mode: mode as TravelMode }
-                          : p,
-                      ),
-                    )
-                }}
-              />
-              <p className="text-xs text-muted-foreground">
-                The mode describes travel arriving at this point.
-              </p>
               <div className="grid grid-cols-2 gap-2">
                 <Button
                   variant="outline"

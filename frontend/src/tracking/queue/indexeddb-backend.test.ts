@@ -15,7 +15,6 @@ function sample(id: string, overrides: Partial<QueuedSample> = {}): QueuedSample
     recordedAt: '2026-08-16T09:00:00.000Z',
     sessionId: 'session-1',
     speedMps: null,
-    travelMode: 'UNKNOWN',
     ...overrides,
   }
 }

@@ -224,7 +224,6 @@ final class TrackingStore extends SQLiteOpenHelper {
         put(s, "boot", boot());
         put(s, "startedAt", Instant.ofEpochMilli(wall).toString());
         put(s, "endedAt", null);
-        put(s, "travelMode", "UNKNOWN");
         put(s, "reason", "Recording locally; open online to enable background upload.");
         ContentValues cv = new ContentValues();
         cv.put("id", s.optString("sessionId"));
@@ -323,7 +322,11 @@ final class TrackingStore extends SQLiteOpenHelper {
         put(p, "speed_mps", l.hasSpeed() ? Math.max(0, l.getSpeed()) : null);
         put(p, "heading_degrees", l.hasBearing() ? l.getBearing() : null);
         put(p, "altitude_meters", l.hasAltitude() ? l.getAltitude() : null);
-        put(p, "travel_mode", s.optString("travelMode", "UNKNOWN"));
+        if (last != null) {
+            // The hop into this fix. Left out when hints are off or unknown.
+            String activity = MotionHints.choose(context, last.optLong("elapsed"), at);
+            if (activity != null) put(p, "activity", activity);
+        }
         SQLiteDatabase db = getWritableDatabase();
         db.beginTransaction();
         try {
@@ -349,17 +352,37 @@ final class TrackingStore extends SQLiteOpenHelper {
     synchronized void evict(long age) {
         SQLiteDatabase db = getWritableDatabase();
         // Known elapsed age is a safe lower bound even while reboot downtime is uncertain.
-        int dropped =
-                db.delete("samples", "age<?", new String[] {String.valueOf(age - 7L * 86400000)});
+        String[] old = {String.valueOf(age - 7L * 86400000)};
+        java.util.Map<String, Long> dropped = new java.util.HashMap<>();
+        tally(db, "SELECT session,COUNT(*) FROM samples WHERE age<? GROUP BY session", old, dropped);
+        db.delete("samples", "age<?", old);
         long excess = Math.max(0, count(null) - 10000);
         if (excess > 0) {
+            tally(
+                    db,
+                    "SELECT session,COUNT(*) FROM (SELECT session FROM samples ORDER BY seq"
+                            + " LIMIT ?) GROUP BY session",
+                    new String[] {String.valueOf(excess)},
+                    dropped);
             db.execSQL(
                     "DELETE FROM samples WHERE seq IN (SELECT seq FROM samples ORDER BY seq LIMIT"
                             + " ?)",
                     new Object[] {excess});
-            dropped += excess;
         }
-        if (dropped > 0) setMeta("dropped", Long.parseLong(meta("dropped", "0")) + dropped);
+        // Counted per recording, so the count leaves with its recording.
+        for (java.util.Map.Entry<String, Long> entry : dropped.entrySet()) {
+            JSONObject s = session(entry.getKey());
+            if (s == null) continue;
+            put(s, "dropped", s.optLong("dropped") + entry.getValue());
+            save(s);
+        }
+    }
+
+    private static void tally(
+            SQLiteDatabase db, String query, String[] args, java.util.Map<String, Long> counts) {
+        try (Cursor c = db.rawQuery(query, args)) {
+            while (c.moveToNext()) counts.merge(c.getString(0), c.getLong(1), Long::sum);
+        }
     }
 
     synchronized int count(String id) {
@@ -423,6 +446,22 @@ final class TrackingStore extends SQLiteOpenHelper {
                 "boundary:" + s.optString("userId") + ":" + s.optString("tripId"),
                 s.optString("serverEnd", ""));
         getWritableDatabase().delete("sessions", "id=?", new String[] {s.optString("sessionId")});
+    }
+
+    /** Drops a recording that can no longer sync, with any points it still holds. */
+    synchronized boolean forget(String id) {
+        JSONObject s = session(id);
+        if (s == null || !s.optBoolean("terminal")) return false;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("samples", "session=?", new String[] {id});
+            db.delete("sessions", "id=?", new String[] {id});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        return true;
     }
 
     synchronized void updateCredentialClock(String id, JSONObject token, long generation) {
@@ -532,7 +571,7 @@ final class TrackingStore extends SQLiteOpenHelper {
             JSONObject s = rows.optJSONObject(i);
             put(s, "syncing", TrackingSync.isSyncing(s.optString("sessionId")));
             put(s, "pending", count(s.optString("sessionId")));
-            put(s, "dropped", Long.parseLong(meta("dropped", "0")));
+            put(s, "dropped", s.optLong("dropped"));
             put(s, "totalPending", count(null));
             put(s, "ageUncertain", Boolean.parseBoolean(meta("ageUncertain", "false")));
             JSONObject token = null;

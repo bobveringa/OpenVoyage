@@ -40,14 +40,14 @@ const connection: Connection = {
 const post: TravelPost = {
   id: 'hawaii-post', title: 'Hawaii post', coordinates: [25, -150], bubbleMediaId: null, excerpt: '', isDraft: false,
   location: 'Hawaii', locationName: 'Hawaii', media: [], occurredAt: timestamp, publishedAt: timestamp, revision: 1,
-  routeAfter: { durationSeconds: null, segments: [{ coordinates: [[25, -150], [35, -140]], travelMode: 'WALK', visibleToMembersOnly: true }] }, time: formatPostTime(timestamp, 'Pacific/Honolulu'),
+  routeAfter: { durationSeconds: null, segments: [{ coordinates: [[25, -150], [40, -132]], travelMode: 'WALK', visibleToMembersOnly: true }] }, time: formatPostTime(timestamp, 'Pacific/Honolulu'),
   author: { id: 'owner', displayName: 'Owner', initials: 'O', profilePicture: null },
   social: { canInteract: false, canLike: false, commentCount: 0, likeCount: 0, viewerHasLiked: false },
 }
 const candidate = { latitude: 12, longitude: -166, recorded_at: timestamp } as GpsPostCandidate
 const samples: TrackSample[] = [0, 1].map((index) => ({
   id: 'point-' + index, recorded_at: timestamp, latitude: 21.3099 + index * 0.005, longitude: -157.8581 + index * 0.005,
-  travel_mode: 'WALK', accuracy_meters: 5, altitude_meters: null, speed_mps: null, heading_degrees: null,
+  travel_mode: 'WALK', travel_mode_source: 'USER', accuracy_meters: 5, altitude_meters: null, speed_mps: null, heading_degrees: null,
 }))
 
 export function Preview() {

@@ -6,7 +6,6 @@ import {
   getApiBaseUrl,
   getErrorMessage,
   provisionTrackingUploadToken,
-  type TravelMode,
 } from '@/api/client'
 import { useAuth } from '@/auth/use-auth'
 import {
@@ -41,6 +40,8 @@ function config(settings: TrackingSettings) {
     powerLevel: baseline.powerLevel,
     baselineIntervalSeconds: baseline.intervalSeconds,
     baselinePowerLevel: baseline.powerLevel,
+    // Hints are only used once the user allowed them (Play phones only).
+    activityHints: settings.activityHints === true,
     minIntervalSeconds: Math.max(
       5,
       baseline.intervalSeconds /
@@ -293,18 +294,15 @@ export function NativeTrackingProvider({ children }: { children: ReactNode }) {
       setError(getErrorMessage(e))
     }
   }, [selected, reconcile])
-  const setTravelMode = useCallback(
-    async (mode: TravelMode) => {
-      if (selected)
-        setSessions(
-          await nativeRecording('travelMode', {
-            sessionId: selected.sessionId,
-            travelMode: mode,
-          }),
-        )
-    },
-    [selected],
-  )
+  const deleteFromDevice = useCallback(async () => {
+    if (!selected?.terminal) return
+    try {
+      setSessions(await nativeRecording('forget', { sessionId: selected.sessionId }))
+      setError(null)
+    } catch (e) {
+      setError(getErrorMessage(e))
+    }
+  }, [selected])
   const notifySettingsChanged = useCallback((settings: TrackingSettings) => {
     void nativeRecording('settings', {
       wifiOnlyUpload: settings.wifiOnlyUpload,
@@ -315,6 +313,7 @@ export function NativeTrackingProvider({ children }: { children: ReactNode }) {
   const value: TrackingContextValue = {
     canStartRecording: !starting && !capturing,
     syncNow,
+    deleteFromDevice: selected?.terminal ? deleteFromDevice : undefined,
     wifiOnlyUpload: selected?.wifiOnlyUpload ?? false,
     syncMessage:
       selected?.reason ??
@@ -359,7 +358,6 @@ export function NativeTrackingProvider({ children }: { children: ReactNode }) {
         : null,
     clockSkewNoticeSeconds: null,
     clockSkewWarningSeconds: null,
-    currentTravelMode: selected?.travelMode ?? 'UNKNOWN',
     locationWarning: capturing ? (engine?.warning ?? null) : null,
     queueStats: selected
       ? {
@@ -395,7 +393,6 @@ export function NativeTrackingProvider({ children }: { children: ReactNode }) {
       : null,
     startTracking,
     stopTracking,
-    setTravelMode,
     notifySettingsChanged,
   }
   return (

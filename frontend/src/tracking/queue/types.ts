@@ -1,5 +1,3 @@
-import type { TravelMode } from '@/api/client'
-
 export type QueuedSample = {
   id: string
   sessionId: string
@@ -7,7 +5,6 @@ export type QueuedSample = {
   latitude: number
   longitude: number
   accuracyMeters: number | null
-  travelMode: TravelMode
   speedMps: number | null
   headingDegrees: number | null
   altitudeMeters: number | null
@@ -26,19 +23,13 @@ export type PendingSession = {
   endedAt: string | null
   createAcked: boolean
   endAcked: boolean
-  // U2: the travel mode for samples enqueued *from now on* in this
-  // recording — a property of this leg of the trip, not a device setting.
-  // null until the user picks one; enqueueSample treats null as 'UNKNOWN'.
-  // Absent for sessions written before this field existed, same as
-  // tripTitle above.
-  currentTravelMode?: TravelMode | null
   // Device→server clock offset in ms, measured once near session start and
   // applied to every timestamp on the way out (see clock-offset.ts). null
   // when not yet measured (e.g. the session was started fully offline) —
   // SessionUploader measures and pins it at the moment of first network
   // contact instead. Pinned for the rest of the session once set; never
   // re-measured. Absent for sessions written before this field existed,
-  // same as tripTitle/currentTravelMode above.
+  // same as tripTitle above.
   clockOffsetMs?: number | null
 }
 

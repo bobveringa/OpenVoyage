@@ -108,3 +108,18 @@ describe('read/writeTrackingSettings', () => {
     )
   })
 })
+
+describe('activity hints setting', () => {
+  it('is unanswered by default and keeps a yes or no', async () => {
+    expect((await readTrackingSettings()).activityHints).toBeNull()
+    await writeTrackingSettings({ ...DEFAULT_TRACKING_SETTINGS, activityHints: true })
+    expect((await readTrackingSettings()).activityHints).toBe(true)
+    await writeTrackingSettings({ ...DEFAULT_TRACKING_SETTINGS, activityHints: false })
+    expect((await readTrackingSettings()).activityHints).toBe(false)
+  })
+
+  it('treats a stored non-boolean as unanswered', async () => {
+    window.localStorage.setItem('openvoyage.tracking.settings', JSON.stringify({ mode: 'smart', activityHints: 'yes' }))
+    expect((await readTrackingSettings()).activityHints).toBeNull()
+  })
+})

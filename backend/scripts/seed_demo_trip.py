@@ -1409,8 +1409,12 @@ def upload_sessions(
         )
 
         accepted = 0
-        for start in range(0, len(session.samples), MAX_SAMPLES_PER_BATCH):
-            batch = session.samples[start : start + MAX_SAMPLES_PER_BATCH]
+        uploads = [
+            {key: value for key, value in sample.items() if key != 'travel_mode'}
+            for sample in session.samples
+        ]
+        for start in range(0, len(uploads), MAX_SAMPLES_PER_BATCH):
+            batch = uploads[start : start + MAX_SAMPLES_PER_BATCH]
             result = client.post(
                 f'/api/v1/trips/{trip_id}/tracking/sessions/'
                 f'{session.session_id}/samples/batch',
@@ -1422,6 +1426,28 @@ def upload_sessions(
                     f'    warning: {result["discarded_samples"]} samples '
                     'were discarded as out of session bounds'
                 )
+
+        # Uploads carry no mode: set each run of the demo's intended mode.
+        start = 0
+        while start < len(session.samples):
+            mode = session.samples[start]['travel_mode']
+            end = start
+            while (
+                end + 1 < len(session.samples)
+                and session.samples[end + 1]['travel_mode'] == mode
+            ):
+                end += 1
+            if mode != 'UNKNOWN':
+                client.patch(
+                    f'/api/v1/trips/{trip_id}/tracking/sessions/'
+                    f'{session.session_id}/travel-mode',
+                    {
+                        'from_sample_id': session.samples[start]['id'],
+                        'to_sample_id': session.samples[end]['id'],
+                        'travel_mode': mode,
+                    },
+                )
+            start = end + 1
 
         total_accepted += accepted
         print(f'  session {session.session_id[:8]}: {accepted} samples stored')

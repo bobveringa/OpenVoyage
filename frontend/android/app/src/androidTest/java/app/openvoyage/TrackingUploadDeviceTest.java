@@ -415,6 +415,12 @@ public class TrackingUploadDeviceTest {
         assertEquals(requests, server.requests.size());
         JSONObject next = begin();
         assertFalse(store.predecessorPending(next));
+        // Deleting it from the phone removes its points too; a live one stays.
+        assertFalse(store.forget(next.getString("sessionId")));
+        assertTrue(store.forget(id));
+        assertNull(store.session(id));
+        assertEquals(0, store.count(id));
+        assertNotNull(store.session(next.getString("sessionId")));
     }
 
     @Test
@@ -521,7 +527,9 @@ public class TrackingUploadDeviceTest {
         store.evict(store.ageNow());
         assertEquals(9999, store.count(b));
         assertEquals("false", store.meta("ageUncertain", ""));
-        assertEquals("2", store.meta("dropped", ""));
+        // Each recording counts its own dropped points.
+        assertEquals(1, store.session(a).optLong("dropped"));
+        assertEquals(1, store.session(b).optLong("dropped"));
     }
 
     @Test
@@ -578,7 +586,7 @@ public class TrackingUploadDeviceTest {
     }
 
     @Test
-    public void nativeAcceptancePreservesRescueMockRejectionAndTravelMode() throws Exception {
+    public void nativeAcceptancePreservesRescueMockRejectionWithoutMode() throws Exception {
         JSONObject session = begin();
         String id = session.getString("sessionId");
         long elapsed = session.getLong("startElapsed");
@@ -588,17 +596,15 @@ public class TrackingUploadDeviceTest {
         poor.setElapsedRealtimeNanos((elapsed + 4000) * 1_000_000L);
         assertTrue(store.accept(poor, "balanced", 1000, 0, false));
         JSONObject saved = store.batch(id).getJSONObject(0);
-        assertEquals("UNKNOWN", saved.getString("travel_mode"));
-        JSONObject updated = store.session(id);
-        TrackingStore.put(updated, "travelMode", "WALK");
-        store.save(updated);
+        // Uploads carry no mode: it is detected on the server or set in the editor.
+        assertFalse(saved.has("travel_mode"));
         Location mock = fix(51.5, elapsed + 5000);
         mock.setMock(true);
         assertFalse(store.accept(mock, "high", 1000, 0, false));
         assertEquals(1, store.session(id).getInt("simulated"));
         assertFalse(store.accept(fix(51.5, elapsed + 3000), "high", 1000, 0, false));
         assertTrue(store.accept(fix(51.50001, elapsed + 6000), "high", 1000, 0, false));
-        assertEquals("WALK", store.batch(id).getJSONObject(1).getString("travel_mode"));
+        assertFalse(store.batch(id).getJSONObject(1).has("travel_mode"));
         Location invalid = fix(51.5, elapsed + 7000);
         invalid.setAltitude(Double.NaN);
         assertFalse(store.accept(invalid, "high", 1000, 0, false));
