@@ -1,6 +1,6 @@
 
 from planning_helpers import planning_body
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 
@@ -35,6 +35,7 @@ def test_route_overview_keeps_planned_route_inside_gps_privacy_zone(
             'location': destination,
             'title': 'Destination',
             'planned_nights': 1,
+            'planned_start_date': '2099-05-10',
             'placement': {'after_stop_id': None},
         },
     )
@@ -63,6 +64,56 @@ def test_route_overview_keeps_planned_route_inside_gps_privacy_zone(
     after = client.get(f'{root}/overview')
     assert after.status_code == 200, after.text
     assert planning_body(after) == planning_body(before)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    'arrived_days_ago,shows_outbound,shows_return',
+    [(-1, True, True), (0, True, True), (1, False, True), (3, False, True), (4, False, False)],
+)
+def test_route_overview_drops_connections_after_their_travel_day(
+    client, db_session, api_prefix, arrived_days_ago, shows_outbound, shows_return
+):
+    # Home -> Hotel (3 nights) -> Home. The travel day stays for live guidance;
+    # afterwards the leg is history and must not be drawn as the way ahead.
+    owner = create_user(db_session)
+    arrival = date.today() - timedelta(days=arrived_days_ago)
+    trip = create_trip(db_session, owner_id=owner.id, start_date=arrival)
+    root = f'{api_prefix}/trips/{trip.id}/itinerary'
+    headers = auth(owner)
+    home = {'type': 'LOCATION', 'location': {'latitude': 52.0, 'longitude': 5.0}}
+    stop = client.post(
+        f'{root}/stops',
+        headers={**headers, 'If-Match': '"0"'},
+        json={
+            'location': {'latitude': 41.4, 'longitude': 2.2},
+            'title': 'Hotel',
+            'planned_nights': 3,
+            'planned_start_date': arrival.isoformat(),
+            'placement': {'after_stop_id': None},
+        },
+    )
+    assert stop.status_code == 201, stop.text
+    hotel = {'type': 'STOP', 'stop_id': planning_body(stop)['stops'][0]['id']}
+    etag = stop.headers['etag']
+    ids = {}
+    for name, ends in [('outbound', (home, hotel)), ('return', (hotel, home))]:
+        created = client.post(
+            f'{root}/connections',
+            headers={**headers, 'If-Match': etag},
+            json={'from': ends[0], 'to': ends[1], 'segments': [{'travel_mode': 'CAR'}]},
+        )
+        assert created.status_code == 201, created.text
+        ids[name], etag = planning_body(created)['id'], created.headers['etag']
+
+    overview = client.get(f'{root}/overview', headers=headers)
+    assert overview.status_code == 200, overview.text
+    shown = {connection['id'] for connection in planning_body(overview)['connections']}
+    assert (ids['outbound'] in shown) is shows_outbound
+    assert (ids['return'] in shown) is shows_return
+    # Planning still sees the whole itinerary.
+    itinerary = client.get(root, headers=headers)
+    assert len(planning_body(itinerary)['connections']) == 2
 
 
 @pytest.mark.integration
