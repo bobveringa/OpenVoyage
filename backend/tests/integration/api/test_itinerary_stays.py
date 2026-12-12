@@ -8,6 +8,7 @@ from core import security
 from factories.places import create_place
 from factories.trips import add_trip_viewer, create_trip
 from factories.users import create_user
+from models.api import route_overview
 from models.database.trips import TripVisibility
 from planning_helpers import planning_body
 
@@ -256,8 +257,15 @@ def test_stays_cannot_cross_trips(client, db_session, api_prefix, plan):
 
 @pytest.mark.parametrize('visibility', [TripVisibility.PUBLIC, TripVisibility.PRIVATE])
 def test_viewers_and_share_links_can_never_read_or_change_stays(
-    client, db_session, api_prefix, visibility
+    client, db_session, api_prefix, visibility, monkeypatch
 ):
+    class TripDay(date):
+        @classmethod
+        def today(cls):
+            return date(2026, 10, 1)
+
+    # The overview drops legs whose travel day has passed; read it on the trip's first day.
+    monkeypatch.setattr(route_overview, 'date', TripDay)
     plan = Plan(client, db_session, api_prefix, visibility=visibility)
     before_stay = client.get(plan.base + '/overview', headers=auth(plan.owner))
     assert before_stay.status_code == 200, before_stay.text

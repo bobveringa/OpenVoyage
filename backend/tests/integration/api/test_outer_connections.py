@@ -4,11 +4,11 @@
 from planning_helpers import planning_body
 
 import uuid
-from datetime import timedelta
+from datetime import date, timedelta
 from unittest.mock import Mock
 
 import pytest
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError
 
 from factories.trips import add_trip_member, add_trip_viewer, create_trip
@@ -19,7 +19,11 @@ from integration.services.test_itinerary_route_service import (
     enable_routes,
     matched_lookup,
 )
-from models.database.itinerary import ItineraryPlanningArtifact, ItineraryConnection
+from models.database.itinerary import (
+    ItineraryConnection,
+    ItineraryPlanningArtifact,
+    ItineraryStop,
+)
 from models.database.locations import Location
 from models.database.trips import TripVisibility
 from services.route_providers import GraphHopperRouteProvider, RouteResponse
@@ -509,6 +513,13 @@ def test_outer_read_and_mutation_access_matrix(
     assert client.get(endpoint, headers=headers(stranger)).status_code == outsider
     assert client.get(endpoint, headers=headers(viewer)).status_code == 403
     assert client.get(endpoint, headers=headers(member)).status_code == 200
+    # The overview drops legs whose travel day has passed; keep this one ahead.
+    db_session.execute(
+        update(ItineraryStop)
+        .where(ItineraryStop.trip_id == trip.id)
+        .values(planned_start_date=date(2099, 11, 18))
+    )
+    db_session.commit()
     overview = client.get(base + '/overview', headers=headers(viewer))
     assert overview.status_code == 200
     assert planning_body(created)['id'] in [connection['id'] for connection in planning_body(overview)['connections']]
